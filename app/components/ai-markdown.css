@@ -1,0 +1,30 @@
+.ai-markdown { min-width:0; max-width:100%; color:#496475; font-size:13px; line-height:1.75; white-space:normal; overflow-wrap:anywhere; }
+.ai-markdown>:first-child { margin-top:0; }
+.ai-markdown>:last-child { margin-bottom:0; }
+.ai-markdown p { margin:0 0 9px; }
+.ai-markdown :is(h1,h2,h3,h4,h5,h6) { margin:15px 0 7px; color:#314957; font-weight:650; line-height:1.5; }
+.ai-markdown h1 { font-size:17px; }.ai-markdown h2 { font-size:15px; }.ai-markdown :is(h3,h4,h5,h6) { font-size:13px; }
+.ai-markdown strong { font-weight:650; color:#314957; }
+.ai-markdown :is(ul,ol) { margin:7px 0 10px; padding-left:21px; }
+.ai-markdown ul { list-style:disc; }.ai-markdown ol { list-style:decimal; }
+.ai-markdown li { margin:3px 0; padding-left:1px; }
+.ai-markdown li>p { margin:3px 0; }
+.ai-markdown li :is(ul,ol) { margin:3px 0; }
+.ai-markdown a { color:#a65c2e; text-decoration:underline; text-underline-offset:3px; }
+.ai-markdown a:hover { color:#81421e; }
+.ai-markdown blockquote { margin:10px 0; padding:1px 0 1px 11px; border-left:3px solid #cfdae1; color:#738997; }
+.ai-markdown blockquote>p:last-child { margin-bottom:0; }
+.ai-markdown code { padding:1px 4px; border-radius:3px; background:#eef3f6; font:12px/1.7 var(--f-mono,monospace); color:#476476; }
+.ai-markdown pre { max-width:100%; overflow:auto; margin:9px 0; padding:10px 12px; border:1px solid #dfe6ec; border-radius:5px; background:#f5f8fb; white-space:pre; overscroll-behavior-x:contain; }
+.ai-markdown pre>code { display:block; padding:0; border:0; border-radius:0; background:none; font-size:11px; white-space:pre; overflow-wrap:normal; }
+.ai-markdown-table { max-width:100%; overflow:auto; margin:10px 0; border:1px solid #dfe6ec; border-radius:5px; overscroll-behavior-x:contain; }
+.ai-markdown table { width:100%; border-collapse:collapse; font-size:12px; line-height:1.6; }
+.ai-markdown :is(th,td) { min-width:72px; padding:6px 8px; border-right:1px solid #e3e9ee; border-bottom:1px solid #e3e9ee; text-align:left; vertical-align:top; }
+.ai-markdown :is(th,td):last-child { border-right:0; }.ai-markdown tr:last-child td { border-bottom:0; }
+.ai-markdown th { background:#f5f8fa; color:#506b7d; font-weight:600; }
+.ai-markdown hr { margin:13px 0; border:0; border-top:1px solid #e2e9ee; }
+.ai-markdown .contains-task-list { list-style:none; padding-left:1px; }
+.ai-markdown .task-list-item>input { width:12px; height:12px; margin-right:6px; accent-color:#7b9b8a; vertical-align:middle; }
+.ai-markdown-image { color:#8395a2; font-size:12px; }
+.ai-markdown .footnotes { margin-top:14px; padding-top:8px; border-top:1px solid #e2e9ee; font-size:11px; }
+.ai-markdown :is(a,pre,.ai-markdown-table):focus-visible { outline:2px solid #c98b5b; outline-offset:2px; }

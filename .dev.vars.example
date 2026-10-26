@@ -1,0 +1,14 @@
+# Web 应用与 Windows 网关部署在同一台计算机，网关只监听本机 8787。
+GATEWAY_BASE_URL=http://127.0.0.1:8787
+# 运行 gateway/windows/NexusFocasGateway/configure.ps1 后，把生成的 Token 粘贴到这里。
+GATEWAY_TOKEN=replace-with-the-token-output-by-configure.ps1
+GATEWAY_TIMEOUT_MS=8000
+
+# npm run dev:ai 自动生成以下本地令牌并启动 Pi 服务，无需手工填写。
+# 手工部署时使用三个不同的随机值（至少32字符）；不要将令牌写入前端。
+AGENT_SERVICE_URL=http://127.0.0.1:4318
+AGENT_SERVICE_TOKEN=replace-with-random-agent-service-token
+PLATFORM_MCP_AGENT_TOKEN=replace-with-random-internal-mcp-token
+PLATFORM_MCP_TOKEN=replace-with-random-external-mcp-token
+# 独立启动 Agent 时使用，URL 必须指向当前平台。
+# PLATFORM_MCP_URL=http://127.0.0.1:3000/api/mcp

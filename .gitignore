@@ -1,0 +1,78 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/.vinext/
+/out/
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+.dev.vars
+!.env.example
+!.dev.vars.example
+
+# vercel
+.vercel
+
+# typescript
+next-env.d.ts
+*.tsbuildinfo
+/dist/
+/.wrangler/
+/.nexus-agent/
+/outputs/
+/work/
+/gateway/windows/**/bin/
+/gateway/windows/**/obj/
+/gateway/windows/**/gateway.json
+/gateway/windows/**/logs/
+/vendor/npm-cache/_logs/
+/vendor/npm-cache/_update-notifier-last-checked
+/vendor/npm-cache/_cacache/_lastverified
+
+# Public source distribution: restore dependencies and licensed runtimes locally.
+/vendor/npm-cache/
+/gateway/windows/**/runtime/**/*.dll
+/gateway/windows/**/runtime/**/*.DLL
+/gateway/windows/**/release/**/*.exe
+/gateway/windows/**/release/**/*.exe.sha256
+
+# Source-only public repository
+/deployment/
+/vendor/
+/.zcodeignore
+*.exe
+*.dll
+*.DLL
+*.msi
+*.zip
+*.7z
+*.pdb
+*.log
+*.db
+*.sqlite
+*.sqlite3
+/gateway/windows/**/runtime/**/DEPENDENCIES.sha256

@@ -1,0 +1,18 @@
+{
+  "ListenPrefix": "http://127.0.0.1:8787/",
+  "Token": "replace-with-at-least-32-random-characters",
+  "FocasDllDirectory": "runtime\\fanuc-x86",
+  "LogDirectory": "logs",
+  "ProgramEncodingCodePage": 932,
+  "ProgramDirectory": "//CNC_MEM/USER/PATH1/",
+  "AllowedProgramNumbers": [],
+  "WritableSettings": [],
+  "Machine": {
+    "Id": "fanuc-0imf-01",
+    "Name": "FANUC 0i-MF",
+    "ControllerName": "FANUC Series 0i-Model F (0i-MF)",
+    "Host": "192.0.2.13",
+    "Port": 8193,
+    "TimeoutSeconds": 5
+  }
+}
