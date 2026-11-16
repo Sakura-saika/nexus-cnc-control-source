@@ -85,6 +85,8 @@ npm run test:unit
 
 ## 文档
 
+- [项目总结与完整 API 文档](docs/api-reference.md)
+- [SDK 接入指南](docs/sdk-integration.md)
 - [统一设备工作台与演示流程](docs/multi-machine-platform.md)
 - [AI 助手、确认机制与 MCP 接入](docs/agent-and-mcp.md)
 - [Windows 网关与部署](docs/deployment-guide.md)
