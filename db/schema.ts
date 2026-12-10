@@ -33,6 +33,11 @@ export const programs = sqliteTable("programs", {
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+export const programTargets = sqliteTable("program_targets", {
+  programId: text("program_id").primaryKey(),
+  machineId: text("machine_id").notNull(),
+});
+
 export const programRevisions = sqliteTable("program_revisions", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   programId: text("program_id").notNull(),

@@ -4,7 +4,7 @@
 // session IDs never establish identity or an idempotency scope.
 export type OperationContext = Readonly<{
   actor: string;
-  source: "ui" | "agent" | "mcp";
+  source: "ui" | "agent" | "mcp" | "integration";
   clientId: string;
   sessionId?: string;
   requestId?: string;
@@ -25,7 +25,7 @@ function validText(value: unknown, name: string, max: number): string {
 }
 
 export function trustedOperationContext(context: OperationContext): OperationContext {
-  if (!context || !["ui", "agent", "mcp"].includes(context.source)) throw new Error("缺少可信操作身份");
+  if (!context || !["ui", "agent", "mcp", "integration"].includes(context.source)) throw new Error("缺少可信操作身份");
   return Object.freeze({
     actor: validText(context.actor, "actor", 120), source: context.source,
     clientId: validText(context.clientId, "clientId", 120),

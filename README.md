@@ -10,6 +10,7 @@
 
 - **统一设备工作台**：按产线筛选、多选设备、查看状态、报警、机床程序与维护信息；单台和批量操作共用业务规则。
 - **NC 程序库**：Monaco 编辑、文件导入、基础 G-code 检查、版本保存和批准；下发固定已批准版本，保留逐机部署记录。
+- **物料派发**：本地按设备与物料匹配已发布方案，也可接收外部系统请求；固定程序版本、本地逐次确认、同号冲突阻断、仅保存和回读验证。外部未配置时本地仍可独立使用。
 - **后台任务与审计**：异步执行、逐台预检与结果、重复请求保护、设备占用互斥、结果待核对与操作来源追踪。
 - **AI 助手**：Pi SDK 驱动，设置页面与浮动对话框；支持历史会话、SSE 流式 Markdown、工具调用展示和操作确认卡。
 - **MCP 接入**：29 个业务工具，覆盖设备、程序、分组、任务与审计；其他 Agent 可以使用 Streamable HTTP 连接。
@@ -87,6 +88,8 @@ npm run test:unit
 
 - [项目总结与完整 API 文档](docs/api-reference.md)
 - [SDK 接入指南](docs/sdk-integration.md)
+- [物料派发使用与 API 接入](docs/material-dispatch-api.md)
+- [机床与物料驱动的完整设计](docs/material-dispatch-design.md)
 - [统一设备工作台与演示流程](docs/multi-machine-platform.md)
 - [AI 助手、确认机制与 MCP 接入](docs/agent-and-mcp.md)
 - [Windows 网关与部署](docs/deployment-guide.md)

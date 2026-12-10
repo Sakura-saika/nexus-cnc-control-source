@@ -9,7 +9,7 @@ export async function runOperation<T extends Record<string, unknown>>(
   rawInput: Record<string, unknown>,
   suppliedContext: OperationContext,
   execute: (input: Record<string, unknown>, context: OperationContext) => Promise<T>,
-  options: { taskCreation?: boolean; readOnly?: boolean; replay?: () => Promise<T> } = {},
+  options: { taskCreation?: boolean; readOnly?: boolean; replay?: (result?: Record<string, unknown>) => Promise<T>; receiptResult?: (result: T) => Record<string, unknown> } = {},
 ): Promise<T> {
   const context = resolveOperationRequest(rawInput, trustedOperationContext(suppliedContext), suppliedContext.source !== "ui" && !options.readOnly);
   const input = operationInput(rawInput, context);
@@ -28,14 +28,15 @@ export async function runOperation<T extends Record<string, unknown>>(
     state.operationRequests.push({ subject, requestId, fingerprint, action: String(input.action ?? ""), status: "running", startedAt: new Date().toISOString() });
     return { done: false };
   });
-  if (existing.done) return options.replay ? options.replay() : (existing.result ?? {}) as T;
+  if (existing.done) return options.replay ? options.replay(existing.result) : (existing.result ?? {}) as T;
   try {
     const result = await execute(input, context);
     await mutateFleet(mode, (state) => {
       const receipt = state.operationRequests.find((item) => item.subject === subject && item.requestId === requestId)!;
       receipt.status = "succeeded";
       receipt.finishedAt = new Date().toISOString();
-      if (!options.replay) receipt.result = result;
+      if (options.receiptResult) receipt.result = options.receiptResult(result);
+      else if (!options.replay) receipt.result = result;
     });
     return result;
   } catch (error) {

@@ -6,6 +6,10 @@
 
 本仓库没有独立发布的“NEXUS npm/NuGet SDK”。现有可复用部分是 C# FOCAS 封装、TypeScript 网关客户端，以及 MCP 工具协议。
 
+2026-12-10 增补：ERP/MES 等业务系统必须发送机床号、物料编码和 `operationCode` 工序，通过专用 Bearer 接口创建派发、查询状态和取消未执行请求。同一台机床可配置多个工序，各工序分别绑定程序。完整配置与 Node.js `fetch` 示例见 [物料派发接入文档](material-dispatch-api.md)。此流程无需对方加载 FOCAS DLL，且不会绕过本地确认或启动加工。
+
+平台程序以 `programId` 为身份，允许同号独立记录。`programs_create` 可传 `machineId` 限定设备，返回新程序摘要及其 ID；`machine_program_pull` 默认新建该机床草稿。更新导入必须同时传 `targetProgramId` 与 `expectedVersion`，不能再仅靠 O 号或版本号覆盖已有程序。HTTP 创建接口返回 `createdProgramId`，导入接口返回 `programId`，网络重试应复用 `requestId`。
+
 | 场景 | 建议入口 | 是否直接加载 FOCAS DLL |
 | --- | --- | --- |
 | 开发/维护 Windows 采集网关 | FocasClient + FocasNative | 是，x86 进程 |

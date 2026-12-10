@@ -107,6 +107,10 @@
 .pw-clear-import { margin-bottom:15px; }
 .pw-form-error { margin-top:12px!important; color:#b34236; font-size:13px; }
 .pw-compare { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:18px; }
+.pw-scope { display: block; color: #68778a; margin: 5px 0; overflow-wrap: anywhere; }
+.pw-device-scope { display: grid; gap: 8px; margin-bottom: 16px; font-size: 13px; }
+.pw-device-scope select { padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; min-width: 0; }
+.pw-device-scope small { color: #68778a; }
 .pw-compare section { min-width:0; border:1px solid #dce4ea; border-radius:4px; overflow:hidden; }
 .pw-compare h3 { margin:0; padding:8px 11px; background:#f6f8fa; border-bottom:1px solid #e1e7ec; font-size:12px; font-weight:600; }
 .pw-compare pre { max-height:340px; overflow:auto; margin:0; padding:12px; font:12px/22px SFMono-Regular,Consolas,monospace; }

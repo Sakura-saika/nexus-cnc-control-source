@@ -120,8 +120,8 @@ export async function POST(request: Request) {
     if (["syncMachine", "removeMachine", "pullProgram", "updateSetting"].includes(action)) {
       const setting = action === "updateSetting" ? await getSetting(requiredText(payload.id, "设置 ID")) : null;
       if (action === "updateSetting" && !setting) throw new Error("设置项不存在或已不在网关白名单中");
-      await executeMachineOperation({ ...payload, mode: "live", machineId: setting?.machine_id ?? payload.machineId, ...(action === "updateSetting" ? { value: requiredNumber(payload.value, "新值") } : {}) }, LOCAL_UI_CONTEXT);
-      return Response.json(await controlData(), { headers: { "cache-control": "no-store" } });
+      const result = await executeMachineOperation({ ...payload, mode: "live", machineId: setting?.machine_id ?? payload.machineId, ...(action === "updateSetting" ? { value: requiredNumber(payload.value, "新值") } : {}) }, LOCAL_UI_CONTEXT);
+      return Response.json({ ...await controlData(), ...(result.programId ? { programId: result.programId } : {}) }, { headers: { "cache-control": "no-store" } });
     }
     if (action === "deployProgram") {
       const program = await requiredProgram(payload.id);
@@ -137,7 +137,8 @@ export async function POST(request: Request) {
     } else if (["createProgram", "saveProgram", "approveProgram"].includes(action)) {
       const expectedVersion = action === "approveProgram" && payload.expectedVersion === undefined
         ? (await requiredProgram(payload.id)).version : payload.expectedVersion;
-      await executePlatform({ ...payload, mode: "live", expectedVersion }, LOCAL_UI_CONTEXT);
+      const result = await executePlatform({ ...payload, mode: "live", expectedVersion }, LOCAL_UI_CONTEXT);
+      return Response.json({ ...await controlData(), ...(result.createdProgramId ? { createdProgramId: result.createdProgramId } : {}) }, { headers: { "cache-control": "no-store" } });
     } else {
       throw new Error("未知操作");
     }

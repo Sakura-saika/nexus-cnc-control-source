@@ -26,6 +26,7 @@ export type ProgramRecord = {
   status: "draft" | "review" | "approved" | "deployed";
   version: number;
   deployed_machine: string | null;
+  machine_id: string | null;
   updated_at: string;
 };
 
@@ -90,6 +91,11 @@ export async function ensureDb() {
       deployed_machine TEXT,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`),
+    // Additive scope metadata preserves all existing program IDs and revisions.
+    db.prepare(`CREATE TABLE IF NOT EXISTS program_targets (
+      program_id TEXT PRIMARY KEY,
+      machine_id TEXT NOT NULL
+    )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS program_revisions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       program_id TEXT NOT NULL,
@@ -149,7 +155,7 @@ export async function getStoredControlData() {
   const db = getD1();
   const [machineResult, programResult, settingResult, auditResult, deploymentResult] = await Promise.all([
     db.prepare("SELECT * FROM machines WHERE enabled = 1 ORDER BY workshop, id").all<MachineRecord>(),
-    db.prepare("SELECT * FROM programs ORDER BY category, o_number").all<ProgramRecord>(),
+    db.prepare("SELECT p.*, t.machine_id FROM programs p LEFT JOIN program_targets t ON t.program_id = p.id ORDER BY p.category, p.o_number, p.id").all<ProgramRecord>(),
     db.prepare("SELECT * FROM machine_settings ORDER BY group_name, machine_id, id").all<SettingRecord>(),
     db.prepare("SELECT * FROM audit_events ORDER BY id DESC LIMIT 200").all<AuditRecord>(),
     db.prepare("SELECT * FROM program_deployments ORDER BY verified_at DESC").all<ProgramDeploymentRecord>(),
@@ -223,7 +229,7 @@ export async function removeMachine(id: string, actor: string) {
   ]);
 }
 
-export async function createProgram(input: { oNumber: string; name: string; category: string; machineModel: string; content: string }, actor: string) {
+export async function createProgram(input: { oNumber: string; name: string; category: string; machineModel: string; content: string; machineId?: string }, actor: string) {
   await ensureDb();
   const oNumber = normalizeONumber(input.oNumber);
   const content = input.content.replace(/\r\n?/g, "\n");
@@ -231,8 +237,7 @@ export async function createProgram(input: { oNumber: string; name: string; cate
   if (diagnostics.some((item) => item.severity === "error")) {
     throw new Error(diagnostics.find((item) => item.severity === "error")?.message ?? "程序检查失败");
   }
-  const duplicate = await getD1().prepare("SELECT id FROM programs WHERE o_number = ?").bind(oNumber).first();
-  if (duplicate) throw new Error(`${oNumber} 已存在`);
+  if (input.machineId && !await getMachine(input.machineId)) throw new Error("适用设备不存在或已停用");
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   await getD1().batch([
@@ -240,11 +245,13 @@ export async function createProgram(input: { oNumber: string; name: string; cate
       (id, o_number, name, category, machine_model, content, status, version, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'draft', 1, ?)`)
       .bind(id, oNumber, input.name.trim(), input.category.trim(), input.machineModel.trim(), content, now),
+    ...(input.machineId ? [getD1().prepare("INSERT INTO program_targets (program_id, machine_id) VALUES (?, ?)").bind(id, input.machineId)] : []),
     getD1().prepare("INSERT INTO program_revisions (program_id, version, content, message, created_at) VALUES (?, 1, ?, '创建程序', ?)")
       .bind(id, content, now),
     getD1().prepare("INSERT INTO audit_events (action, target, detail, severity, actor, created_at) VALUES ('创建程序', ?, '创建版本 v1', 'info', ?, ?)")
-      .bind(`${oNumber} · ${input.name.trim()}`, actor, now),
+      .bind(`${oNumber} · ${input.name.trim()} · ${input.machineId ?? "未限定设备"} · ${id}`, actor, now),
   ]);
+  return id;
 }
 
 export async function importProgramFromMachine(machine: MachineRecord, input: { oNumber: string; name?: string; content: string }, actor: string) {
@@ -254,28 +261,12 @@ export async function importProgramFromMachine(machine: MachineRecord, input: { 
   if (diagnostics.some((item) => item.severity === "error")) {
     throw new Error(`机床返回的程序未通过完整性检查：${diagnostics.find((item) => item.severity === "error")?.message}`);
   }
-  const existing = await getD1().prepare("SELECT * FROM programs WHERE o_number = ?").bind(oNumber).first<ProgramRecord>();
-  const id = existing?.id ?? crypto.randomUUID();
-  const version = existing ? existing.version + 1 : 1;
-  const name = input.name?.trim() || existing?.name || `${machine.id} 导入程序`;
-  const now = new Date().toISOString();
-  await getD1().batch([
-    getD1().prepare(`INSERT INTO programs
-      (id, o_number, name, category, machine_model, content, status, version, deployed_machine, updated_at)
-      VALUES (?, ?, ?, '机床导入', ?, ?, 'draft', ?, NULL, ?)
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, machine_model = excluded.machine_model,
-      content = excluded.content, status = 'draft', version = excluded.version, deployed_machine = NULL, updated_at = excluded.updated_at`)
-      .bind(id, oNumber, name, machine.controller, input.content, version, now),
-    getD1().prepare("INSERT INTO program_revisions (program_id, version, content, message, created_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(id, version, input.content, `从 ${machine.id} 拉取`, now),
-    getD1().prepare("INSERT INTO audit_events (action, target, detail, severity, actor, created_at) VALUES ('拉取程序', ?, ?, 'success', ?, ?)")
-      .bind(`${machine.id} · ${oNumber}`, `已保存为版本 v${version}`, actor, now),
-  ]);
+  return createProgram({ oNumber, name: input.name?.trim() || `${machine.id} · ${oNumber} 导入程序`, category: "机床导入", machineModel: machine.controller, content: input.content, machineId: machine.id }, actor);
 }
 
 export async function getProgram(id: string) {
   await ensureDb();
-  return getD1().prepare("SELECT * FROM programs WHERE id = ?").bind(id).first<ProgramRecord>();
+  return getD1().prepare("SELECT p.*, t.machine_id FROM programs p LEFT JOIN program_targets t ON t.program_id = p.id WHERE p.id = ?").bind(id).first<ProgramRecord>();
 }
 
 export async function saveProgram(input: { id: string; content: string; message: string; expectedVersion: number }, actor: string) {

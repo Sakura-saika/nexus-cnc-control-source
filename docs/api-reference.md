@@ -1,8 +1,10 @@
 # NEXUS CNC 项目总结与 API 文档
 
-核对日期：2026-11-16。依据本仓库的 API 实现整理；不是对在线服务或机床当前状态的检测报告。覆盖 Web 业务接口、MCP、AI Agent 和 Windows FOCAS 网关，不包含离线打包、安装器或 EXE 封装。
+核对日期：2026-11-16。依据本仓库的 API 实现整理；不是对远端仓库、在线服务或机床当前状态的检测报告。覆盖 Web 业务接口、MCP、AI Agent 和 Windows FOCAS 网关，不包含离线打包、安装器或 EXE 封装。
 
 运行库准备、原生只读验证和代码复用方式见 [SDK 接入指南](sdk-integration.md)。
+
+2026-12-09 增补：新增本地物料方案与派发，以及外部系统专用 `POST/GET /api/integrations/v1/dispatches`。配置、鉴权、请求模型、状态、幂等和网关安全保存接口见 [物料派发 API](material-dispatch-api.md)。外部系统发送机床号与物料编码后，仍需本地逐次确认；不开放运行控制。原有 API 继续保留。
 
 目录：[项目总结](#1-项目总结) · [通用约定](#2-地址身份与通用约定) · [返回模型](#3-核心返回模型) · [Web API](#4-web-工作台-api) · [下发结果](#5-程序下发与结果判定) · [兼容接口](#6-兼容接口-apicontrol) · [MCP](#7-mcp-接口) · [AI](#8-ai-助手接口) · [网关](#9-windows-focas-网关-api) · [错误处理](#10-对接错误处理) · [源码依据](#11-源码与相关文档)
 
@@ -196,7 +198,7 @@ live 会查询已登记机床快照。若有已提交的排队/执行中任务�
 | addMachine | id,name,group,host,port | 登记设备；live 先探测网关配置目标 |
 | createGroup | group | 创建分组 |
 | groupMachines | machineIds,group | 调整设备分组 |
-| createProgram | oNumber,name,content；category?,machineModel? | 创建 v1 草稿，不下发 |
+| createProgram | oNumber,name,content；category?,machineModel?,machineId? | 创建独立 v1 草稿，返回 FleetData 和 createdProgramId，不下发 |
 | saveProgram | id,expectedVersion,content；message? | 新版本退回 draft |
 | approveProgram | id,expectedVersion | 检查并批准指定版本 |
 | createJob | requestId,command,machineIds,reason；programId?,expectedProgramVersion? | 异步任务；deploy 必须有已批准的 programId |
@@ -212,6 +214,7 @@ live 会查询已登记机床快照。若有已提交的排队/执行中任务�
 - name ≤80 字符，group ≤40，host ≤200 且只含字母、数字、点、下划线、冒号或连字符；port 为 1–65535 整数。
 - oNumber 输入最长 12 字符，规范形式为 O 加 1–8 位数字。平台保留前导零写法；编号字段与正文保持一致。网关只接受正数程序号，并格式化为至少四位数字。
 - createProgram 的 category、machineModel 在 live 可选，各 ≤80，默认“平台程序”和“FANUC”；demo 使用固定分类。
+- 2026-12-10：同一 O 号可建立多份独立平台程序，以 `id` 区分版本和批准记录。可选 `machineId` 必须是已登记设备，限定后不可派发到其他机床；不传表示未限定设备，需要逐机核对适用性。`createdProgramId` 指向本次创建的记录，携带相同 `requestId` 和参数重试仍返回该 ID。不要用 O 号查找第一条程序作为创建结果。
 - content 非空，入口最多 1,048,576 字符；live 创建时执行静态检查，live 保存时检查 1 MiB UTF-8 大小，各模式批准时执行静态检查。它不是刀路、机型适配或碰撞验证。
 - message ≤160；reason、人工核对 note 均为 4–200 字符。
 - command 为 deploy/start/pause/reset，**live 只接受 deploy**。REST 可省略 expectedProgramVersion，但调用方应显式传入。
@@ -282,7 +285,7 @@ Invoke-RestMethod "$baseUri/api/fleet/machine?mode=demo&machineId=CNC-001&macroF
 | action | 额外字段 | 返回与作用 |
 | --- | --- | --- |
 | readMachineProgram | oNumber | {ok:true,program:{oNumber,name?,content}}，只读 CNC |
-| pullProgram | oNumber；expectedVersion? | {ok:true,programId}，导入平台草稿 |
+| pullProgram | oNumber；targetProgramId?,expectedVersion? | {ok:true,programId}，导入平台草稿 |
 | updateSetting | id,value,reason | {ok:true}，修改白名单设置并回读 |
 | syncMachine | 无 | {ok:true}，重新探测连接、能力和白名单 |
 | removeMachine | 无 | {ok:true}，停用平台登记，保留历史 |
@@ -290,7 +293,7 @@ Invoke-RestMethod "$baseUri/api/fleet/machine?mode=demo&machineId=CNC-001&macroF
 
 成功 HTTP 200，失败 HTTP 400。此接口不返回新 FleetData，需要时另行刷新。
 
-pullProgram 若平台已有同号程序，必须提供当前 expectedVersion；成功后版本递增并成为 draft。这里只覆盖平台版本，不向 CNC 写入。
+2026-12-10：pullProgram 默认新建当前机床专用的独立草稿，即使库中已有同号程序也不更新它。需要更新时，必须同时明确提供 targetProgramId 和 expectedVersion，且目标平台程序已限定为当前机床、O 号一致；成功后该 ID 的版本递增并成为 draft。单独传 expectedVersion 会被拒绝。只写平台记录，不向 CNC 写入。
 
 updateSetting 的 id 来自工程 settings，通常形如 CNC-001:macro-500；value 必须有限且在白名单上下限内，reason 为 4–200 字符。真实写入在网关侧还要求 EDIT、复位/停止、无急停和报警。
 
@@ -342,9 +345,9 @@ POST 按 action 分派：
 | listMachinePrograms | machineId | {machineData:{kind:"programs",machineId,programs,count}} |
 | readMachineMacros | machineId,from,count | {machineData:{kind:"macros",machineId,macros,from,count,capturedAt}} |
 | addMachine | id,name,networkHost,focasPort,workshop | 完整 control 数据 |
-| createProgram/saveProgram/approveProgram | 与统一业务字段一致 | 完整 control 数据 |
+| createProgram/saveProgram/approveProgram | 与统一业务字段一致 | 完整 control 数据；创建时附 createdProgramId |
 | syncMachine/removeMachine | machineId；requestId? | 完整 control 数据 |
-| pullProgram | machineId,oNumber；expectedVersion?,requestId? | 完整 control 数据 |
+| pullProgram | machineId,oNumber；targetProgramId?,expectedVersion?,requestId? | 完整 control 数据及 programId |
 | updateSetting | id,value,reason；requestId? | 从设置 id 查设备，返回完整 control 数据 |
 | deployProgram | id（平台程序 ID）,machineId；expectedVersion?,requestId? | control 数据附加 jobId、queued:true、message |
 
@@ -376,12 +379,12 @@ POST 普通错误 HTTP 400；直接网关错误尽量保留状态码，上游 40
 | machines_sync | 写 | machineId | {ok:true} |
 | engineering_read | 读 | machineId,macroFrom?,macroCount? | MachineEngineeringData |
 | machine_program_read | 读 | machineId,oNumber | {ok:true,program}，机床正文 |
-| machine_program_pull | 写 | machineId,oNumber,expectedVersion? | {ok:true,programId}，平台草稿 |
+| machine_program_pull | 写 | machineId,oNumber,targetProgramId?,expectedVersion? | {ok:true,programId}，默认独立机床草稿 |
 | machine_program_select | 写 | machineId,oNumber | {ok:true}，仅 demo |
 | settings_update | 写 | machineId,id,value,reason | {ok:true} |
 | programs_list | 读 | 分页,query? | 分页程序摘要，加 mode |
 | programs_read | 读 | programId | {program}，平台全文 |
-| programs_create | 写 | oNumber,name,content | {program} 摘要 |
+| programs_create | 写 | oNumber,name,content,machineId? | {program} 摘要，含独立 ID 和设备限定 |
 | programs_update | 写 | id,expectedVersion,content | {program} 摘要 |
 | programs_validate | 读 | oNumber,content | {mode,issues,kind:"static-text-check"} |
 | programs_approve | 写 | id,expectedVersion | {program} 摘要 |

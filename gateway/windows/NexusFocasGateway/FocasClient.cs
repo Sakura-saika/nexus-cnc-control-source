@@ -199,6 +199,75 @@ namespace Nexus.FocasGateway
             }
         }
 
+        // Query from the exact O number (one entry), never infer absence from the
+        // first 200 directory entries. rdprogdir3 returns the first actual number.
+        internal Dictionary<string, object> InspectProgram(string machineId, string requestedONumber)
+        {
+            if (!String.Equals(machineId, config.Machine.Id, StringComparison.OrdinalIgnoreCase)) throw new GatewayException(404, "设备不存在");
+            if (!String.Equals(config.ProgramDirectory, "//CNC_MEM/USER/PATH1/", StringComparison.Ordinal))
+                throw new GatewayException(409, "安全保存目前只支持 PATH1 标准程序目录");
+            string oNumber = NormalizeONumber(requestedONumber);
+            int number = Int32.Parse(oNumber.Substring(1), CultureInfo.InvariantCulture);
+            lock (machineLock)
+            {
+                bool exists = WithHandle(delegate(ushort handle)
+                {
+                    short count = 1;
+                    int first = number;
+                    IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(ProgramDirectoryEntry)));
+                    try
+                    {
+                        EnsureOk(FocasNative.cnc_rdprogdir3(handle, 0, ref first, ref count, buffer), "检查目标程序号");
+                        if (count == 0) return false;
+                        if (count != 1) throw new GatewayException(502, "目标程序存在性未知：目录数量无效");
+                        ProgramDirectoryEntry entry = (ProgramDirectoryEntry)Marshal.PtrToStructure(buffer, typeof(ProgramDirectoryEntry));
+                        if (entry.Number < number || first != entry.Number) throw new GatewayException(502, "目标程序存在性未知：目录响应不一致");
+                        return entry.Number == number;
+                    }
+                    finally { Marshal.FreeHGlobal(buffer); }
+                });
+                Dictionary<string, object> result = new Dictionary<string, object>();
+                result["oNumber"] = oNumber;
+                result["exists"] = exists;
+                result["safeDeploySupported"] = true;
+                if (exists) result["sha256"] = Sha256(NormalizeProgramForHash((string)ReadProgram(machineId, oNumber)["content"]));
+                return result;
+            }
+        }
+
+        internal Dictionary<string, object> DeployProgramSafely(string machineId, string oNumber, string content, string sha256, string expiresAt)
+        {
+            lock (machineLock)
+            {
+                // Only failures before calling DeployProgram are reported as
+                // definitely not written. After that point errors remain uncertain.
+                try
+                {
+                    DateTimeOffset deadline;
+                    if (!DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out deadline) || deadline <= DateTimeOffset.UtcNow)
+                        throw new GatewayException(409, "派发已过期");
+                    string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+                    ValidateSingleProgram(normalized, NormalizeONumber(oNumber));
+                    if (!String.Equals(Sha256(NormalizeProgramForHash(normalized)), sha256, StringComparison.OrdinalIgnoreCase)) throw new GatewayException(400, "程序 SHA-256 不一致");
+                    Dictionary<string, object> inspection = InspectProgram(machineId, oNumber);
+                    if ((bool)inspection["exists"])
+                    {
+                        if (!String.Equals((string)inspection["sha256"], sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new GatewayException(409, "PROGRAM_CONFLICT：目标已有同号不同内容的程序，禁止覆盖");
+                        return new Dictionary<string, object> { { "accepted", true }, { "written", false }, { "operationId", Guid.NewGuid().ToString("N") } };
+                    }
+                    if (deadline <= DateTimeOffset.UtcNow) throw new GatewayException(409, "派发已过期");
+                }
+                catch (GatewayException error)
+                {
+                    return new Dictionary<string, object> { { "accepted", false }, { "written", false }, { "error", error.Message } };
+                }
+                Dictionary<string, object> result = DeployProgram(machineId, oNumber, content, sha256);
+                result["written"] = true;
+                return result;
+            }
+        }
+
         internal Dictionary<string, object> DeployProgram(string machineId, string requestedONumber, string content, string expectedSha256)
         {
             if (!String.Equals(machineId, config.Machine.Id, StringComparison.OrdinalIgnoreCase)) throw new GatewayException(404, "设备不存在");

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { commandLabels, jobStatus, taskLabels, type FleetData, type FleetJob } from "@/lib/fleet";
 import { Button, Empty, Modal, formatTime } from "./ui";
 
-const sourceLabel = (source?: string) => source === "agent" ? "AI 助手" : source === "mcp" ? "MCP 客户端" : "操作界面";
+const sourceLabel = (source?: string) => source === "agent" ? "AI 助手" : source === "mcp" ? "MCP 客户端" : source === "integration" ? "外部业务系统" : "操作界面";
 
 function TaskList({ job }: { job: FleetJob }) {
   return <div className="f-task-list">{job.tasks.map((task) => <div key={task.machineId}><span className={`f-task-icon ${task.status}`}>{task.status === "succeeded" ? <CheckCircle2 size={17} /> : task.status === "running" ? <Loader2 size={17} className="f-spin" /> : ["failed", "blocked", "uncertain"].includes(task.status) ? <AlertTriangle size={17} /> : <Clock3 size={17} />}</span><span><b>{task.machineId} · {task.machineName}</b><small>{task.message}</small></span><span className={`f-task-state ${task.status}`}>{taskLabels[task.status]}</span></div>)}</div>;

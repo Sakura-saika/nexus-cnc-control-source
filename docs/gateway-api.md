@@ -192,3 +192,9 @@
 网关错误体为 `{error, requestId, focasReturnCode?}`。单凭 EW_DATA (5) 不能认定是程序号重复，应结合失败函数、阶段和现场结果判断。
 
 错误信息不得包含令牌、DLL 路径、内存内容或其他敏感配置。
+
+## 物料派发安全保存接口（2026-12-09）
+
+新增 `GET /v1/machines/{id}/programs:inspect?oNumber=O6668` 和 `POST /v1/machines/{id}/programs:deploy-safe`。后者接收 `oNumber,content,sha256,expiresAt`，在设备锁内检查目标号：不存在才保存，相同规范化内容只验证，不同内容阻断。响应 `{accepted,written,operationId?,error?}`，必须检查 `accepted`，不能仅看 HTTP 200。原部署接口继续保留。
+
+第一版只支持标准 PATH1 目录；旧网关不支持时平台拒绝物料派发，不回退到普通部署。完整返回语义、异常待核对策略和现场边界见 [物料派发 API](material-dispatch-api.md#7-网关升级与实际限制)。

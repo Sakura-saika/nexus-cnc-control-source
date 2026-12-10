@@ -289,6 +289,18 @@ export async function deployMachineProgram(gatewayMachineId: string, input: { oN
   );
 }
 
+export async function inspectMachineProgram(gatewayMachineId: string, oNumber: string) {
+  return gatewayFetch<{ exists: boolean; sha256?: string; safeDeploySupported: boolean }>(
+    `/v1/machines/${encodeURIComponent(gatewayMachineId)}/programs:inspect?oNumber=${encodeURIComponent(oNumber)}`,
+  );
+}
+export async function deployMachineProgramSafely(gatewayMachineId: string, input: { oNumber: string; content: string; sha256: string; expiresAt: string }) {
+  return gatewayFetch<{ accepted: boolean; written: boolean; error?: string; operationId?: string }>(
+    `/v1/machines/${encodeURIComponent(gatewayMachineId)}/programs:deploy-safe`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
 export async function writeMachineSetting(gatewayMachineId: string, input: { id: string; value: number; reason: string }) {
   return gatewayFetch<{ value: number; verified: boolean }>(
     `/v1/machines/${encodeURIComponent(gatewayMachineId)}/settings:write`,

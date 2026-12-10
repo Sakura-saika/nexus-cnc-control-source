@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { createDemoFleet } from "@/lib/fleet-demo";
-import { emptyFleet, upgradeFleetState, type FleetMode, type FleetState } from "@/lib/fleet";
+import { emptyFleet, upgradeFleetState, syncMaterialDispatches, type FleetMode, type FleetState } from "@/lib/fleet";
 import { operationIdentity, type OperationContext } from "@/lib/operation-context";
 
 function database() {
@@ -25,6 +25,7 @@ export async function mutateFleet<T>(mode: FleetMode, change: (state: FleetState
     const { state, version } = await readFleetState(mode);
     const eventIds = context ? new Set(state.events.map((event) => event.id)) : null;
     const result = change(state);
+    syncMaterialDispatches(state);
     if (context) for (const event of state.events) if (!eventIds!.has(event.id) && !event.actor) Object.assign(event, operationIdentity(context), context.requestId ? { requestId: context.requestId } : {});
     const update = await database().prepare("UPDATE fleet_workspaces SET data = ?, version = version + 1 WHERE mode = ? AND version = ?")
       .bind(JSON.stringify(state), mode, version).run();

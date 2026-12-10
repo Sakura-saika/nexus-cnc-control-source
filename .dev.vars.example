@@ -12,3 +12,7 @@ PLATFORM_MCP_AGENT_TOKEN=replace-with-random-internal-mcp-token
 PLATFORM_MCP_TOKEN=replace-with-random-external-mcp-token
 # 独立启动 Agent 时使用，URL 必须指向当前平台。
 # PLATFORM_MCP_URL=http://127.0.0.1:3000/api/mcp
+
+# 可选物料派发集成；不配置时，本地方案与本地下发仍可独立使用。
+# JSON 字符串，凭据只存 SHA-256；配置格式见 docs/material-dispatch-api.md。
+# INTEGRATION_CLIENTS=[]

@@ -3,7 +3,7 @@ import { mutateFleet, readFleetState } from "@/db/fleet";
 import { expireClaims, type FleetData, type FleetMachine, type FleetMode, type FleetState } from "./fleet";
 import { gatewayState, readMachineSnapshot, type GatewayCapabilities } from "./gateway";
 
-export async function readLiveFleet(): Promise<Pick<FleetState, "machines" | "programs" | "events" | "deployments">> {
+export async function readLiveFleet(includeSnapshots = true): Promise<Pick<FleetState, "machines" | "programs" | "events" | "deployments">> {
   const stored = await getStoredControlData();
   const machines: FleetMachine[] = [];
   for (let offset = 0; offset < stored.machines.length; offset += 4) {
@@ -11,14 +11,14 @@ export async function readLiveFleet(): Promise<Pick<FleetState, "machines" | "pr
       let capabilities: Partial<GatewayCapabilities> = {};
       try { capabilities = JSON.parse(machine.capabilities_json); } catch { /* Fail closed. */ }
       let snapshot;
-      try { snapshot = await readMachineSnapshot(machine.gateway_machine_id); }
+      try { snapshot = includeSnapshots ? await readMachineSnapshot(machine.gateway_machine_id) : { status: "unknown" as const, mode: "—", program: null, spindle: null, feed: null, positions: {}, parts: null, progress: null, alarm: null, latencyMs: null, capturedAt: new Date().toISOString() }; }
       catch (error) { snapshot = { status: "offline" as const, mode: "—", program: null, spindle: null, feed: null, positions: {}, parts: null, progress: null, alarm: error instanceof Error ? error.message : "读取失败", latencyMs: null, capturedAt: new Date().toISOString() }; }
       return { id: machine.id, name: machine.name, group: machine.workshop, controller: machine.controller, host: machine.network_host, port: machine.focas_port, gatewayId: machine.gateway_machine_id, status: snapshot.status, mode: snapshot.mode, program: snapshot.program, spindle: snapshot.spindle, feed: snapshot.feed, positions: snapshot.positions, parts: snapshot.parts, progress: snapshot.progress, alarm: snapshot.alarm, latency: snapshot.latencyMs, capturedAt: snapshot.capturedAt, programWrite: capabilities.programWrite === true, allowedPrograms: capabilities.allowedProgramNumbers ?? [], control: false };
     })));
   }
   return {
     machines,
-    programs: stored.programs.map((program) => ({ id: program.id, name: program.name, oNumber: program.o_number, category: program.category, content: program.content, version: program.version, status: program.status === "deployed" ? "approved" : program.status, updatedAt: program.updated_at })),
+    programs: stored.programs.map((program) => ({ id: program.id, name: program.name, oNumber: program.o_number, category: program.category, content: program.content, version: program.version, status: program.status === "deployed" ? "approved" : program.status, updatedAt: program.updated_at, ...(program.machine_id ? { machineId: program.machine_id } : {}) })),
     events: stored.audit.map((event) => ({ id: `legacy-${event.id}`, at: event.created_at, action: event.action, target: event.target, detail: event.detail, level: event.severity, actor: event.actor })),
     // Older records identify one device but lack a per-device version/hash ledger.
     deployments: [

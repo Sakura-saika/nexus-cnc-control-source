@@ -36,7 +36,11 @@ export async function readPlatform(mode: FleetMode): Promise<FleetData> {
 
 export async function executePlatform(input: Record<string, unknown>, context: OperationContext): Promise<FleetData> {
   const mode = modeOf(input.mode);
-  return runOperation(mode, input, context, executePlatformAction, { taskCreation: input.action === "createJob", replay: () => readPlatform(mode) });
+  return runOperation(mode, input, context, executePlatformAction, {
+    taskCreation: input.action === "createJob",
+    replay: async (result) => ({ ...await readPlatform(mode), ...(typeof result?.createdProgramId === "string" ? { createdProgramId: result.createdProgramId } : {}) }),
+    ...(input.action === "createProgram" ? { receiptResult: (result: FleetData) => result.createdProgramId ? { createdProgramId: result.createdProgramId } : {} } : {}),
+  });
 }
 
 async function executePlatformAction(input: Record<string, unknown>, context: OperationContext): Promise<FleetData> {
@@ -44,6 +48,7 @@ async function executePlatformAction(input: Record<string, unknown>, context: Op
   const mutateFleet = <T>(mode: FleetMode, change: (state: FleetState) => T) => mutateFleetState(mode, change, context);
   let mode: FleetMode | undefined;
   let action = "";
+  let createdProgramId: string | undefined;
   try {
     mode = modeOf(input.mode); action = text(input.action, "操作名称", 40);
     if (action === "acknowledgeTask" && context.source !== "ui") throw new Error("执行结果必须由本地操作员现场核对，Agent/MCP 不可代为确认");
@@ -110,8 +115,8 @@ async function executePlatformAction(input: Record<string, unknown>, context: Op
         const content = text(input.content, "程序内容", 1_048_576).replace(/\r\n?/g, "\n");
         if (mode === "live") {
           if (action === "saveProgram") await saveProgram({ id, content, expectedVersion, message: typeof input.message === "string" ? text(input.message, "版本说明", 160) : "统一工作台保存" }, actor);
-          else await createProgram({ oNumber: text(input.oNumber, "程序号", 12), name: text(input.name, "程序名称", 80), category: typeof input.category === "string" ? text(input.category, "程序分类", 80) : "平台程序", machineModel: typeof input.machineModel === "string" ? text(input.machineModel, "适用控制器", 80) : "FANUC", content }, actor);
-        } else await mutateFleet(mode, (state) => {
+          else createdProgramId = await createProgram({ oNumber: text(input.oNumber, "程序号", 12), name: text(input.name, "程序名称", 80), category: typeof input.category === "string" ? text(input.category, "程序分类", 80) : "平台程序", machineModel: typeof input.machineModel === "string" ? text(input.machineModel, "适用控制器", 80) : "FANUC", content, ...(input.machineId === undefined ? {} : { machineId: text(input.machineId, "适用设备") }) }, actor);
+        } else createdProgramId = await mutateFleet(mode, (state) => {
           if (action === "saveProgram") {
             const program = state.programs.find((item) => item.id === id);
             if (!program || program.version !== expectedVersion) throw new Error("程序版本冲突，请刷新后再保存");
@@ -119,9 +124,12 @@ async function executePlatformAction(input: Record<string, unknown>, context: Op
             addFleetEvent(state, "保存程序", program.oNumber, `版本 v${program.version}`);
           } else {
             const oNumber = normalizeONumber(text(input.oNumber, "程序号", 12));
-            if (state.programs.some((item) => Number(item.oNumber.slice(1)) === Number(oNumber.slice(1)))) throw new Error("程序号已存在");
-            state.programs.unshift({ id: crypto.randomUUID(), oNumber, name: text(input.name, "程序名称", 80), category: "平台程序", content, version: 1, status: "draft", updatedAt: new Date().toISOString() });
+            const machineId = input.machineId === undefined ? undefined : text(input.machineId, "适用设备");
+            if (machineId && !state.machines.some(machine => machine.id === machineId)) throw new Error("适用设备不存在");
+            const programId = crypto.randomUUID();
+            state.programs.unshift({ id: programId, oNumber, name: text(input.name, "程序名称", 80), category: "平台程序", content, version: 1, status: "draft", updatedAt: new Date().toISOString(), ...(machineId ? { machineId } : {}) });
             addFleetEvent(state, "新建程序", oNumber, "草稿版本 v1");
+            return programId;
           }
         });
       }
@@ -145,13 +153,23 @@ async function executePlatformAction(input: Record<string, unknown>, context: Op
       });
     } else if (action === "resetDemo") {
       if (mode !== "demo") throw new Error("仅可重置演示工作区");
-      await mutateFleet(mode, (state) => { const receipts = state.operationRequests; Object.assign(state, createDemoFleet()); state.operationRequests = receipts; addFleetEvent(state, "重置演示工作区", "演示设备", "已恢复初始演示场景", "warning"); });
+      await mutateFleet(mode, (state) => {
+        const receipts = state.operationRequests; const material = state.material;
+        if (material) {
+          for (const recipe of material.recipes) recipe.enabled = false;
+          for (const dispatch of material.dispatches) if (["awaiting_approval", "queued", "running", "uncertain"].includes(dispatch.status)) {
+            dispatch.status = "cancelled"; dispatch.message = "演示工作区已重置，收据保留且不会重放"; dispatch.finishedAt = new Date().toISOString();
+          }
+        }
+        Object.assign(state, createDemoFleet()); state.operationRequests = receipts; state.material = material;
+        addFleetEvent(state, "重置演示工作区", "演示设备", "已恢复初始演示场景，物料方案已停用", "warning");
+      });
     } else throw new Error("未知操作");
     if (mode === "live" && ["approveProgram", "saveProgram", "createProgram", "addMachine"].includes(action)) {
       const labels: Record<string, string> = { approveProgram: "批准程序", saveProgram: "保存程序", createProgram: "新建程序", addMachine: "登记设备" };
       await mutateFleet(mode, (state) => addFleetEvent(state, labels[action], String(input.id ?? input.oNumber ?? "平台程序"), "操作已完成，详细版本与验证记录见关联审计", "success"));
     }
-    return readFleetData(mode);
+    return { ...await readFleetData(mode), ...(createdProgramId ? { createdProgramId } : {}) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "操作失败";
     if (mode) await mutateFleet(mode, (state) => addFleetEvent(state, "操作失败", action || "请求", message, "danger")).catch(() => undefined);

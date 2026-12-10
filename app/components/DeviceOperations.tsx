@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowDownToLine, CheckCircle2, ChevronRight, Cpu, Factor
 import { useEffect, useRef, useState } from "react";
 import { commandBlocker, commandLabels, statusLabels, type Command, type FleetData, type FleetProgram } from "@/lib/fleet";
 import { Button, Empty, Modal, Status, formatNumber as number } from "./ui";
+import { programLabel } from "@/lib/program-label";
 
 export function FleetTable({ data, group, setGroup, selected, selectMany, focus, busy, onCommand, onGroup, onCreateGroup, onAdd }: { data: FleetData; group: string; setGroup: (value: string) => void; selected: string[]; selectMany: (ids: string[]) => void; focus: (id: string) => void; busy: boolean; onCommand: (command: Command) => void; onGroup: () => void; onCreateGroup: () => void; onAdd: () => void }) {
   const [filter, setFilter] = useState("all");
@@ -47,7 +48,7 @@ export function CommandDialog({ data, command, ids, programId, chooseTargets = f
   const title = `${single ? "" : chooseTargets ? "" : "批量"}${commandLabels[command]}${single ? ` · ${ids[0]}` : ""}`;
   return <Modal title={title} detail={`${data.mode === "demo" ? "演示环境" : "真实设备"} · ${chooseTargets ? "请明确选择本次下发的目标设备" : "仅操作以下目标设备，执行前再次检查条件"}`} wide={!single} onClose={onClose}>
     <div className="f-modal-body">
-      {command === "deploy" && <label className="f-field">下发程序 / 固定版本<select disabled={busy} value={program} onChange={(event) => { setProgram(event.target.value); setFrozenProgram(data.programs.find((item) => item.id === event.target.value)); }}><option value="">请选择已批准的程序</option>{data.programs.filter((item) => ["approved", "deployed"].includes(item.status)).map((item) => <option key={item.id} value={item.id}>{item.oNumber} · {item.name} · v{item.version}</option>)}</select></label>}
+      {command === "deploy" && <label className="f-field">下发程序 / 固定版本<select disabled={busy} value={program} onChange={(event) => { setProgram(event.target.value); setFrozenProgram(data.programs.find((item) => item.id === event.target.value)); }}><option value="">请选择已批准的程序</option>{data.programs.filter((item) => ["approved", "deployed"].includes(item.status)).map((item) => <option key={item.id} value={item.id}>{programLabel(item)}</option>)}</select></label>}
       {versionChanged && <div className="f-error" role="alert">程序版本或审批状态已变化，请重新选择程序后核对。</div>}
       {chooseTargets && <div className="f-table-toolbar f-target-toolbar"><label className="f-search"><Search size={15} /><input aria-label="搜索下发目标" placeholder="搜索目标设备" value={query} onChange={(event) => setQuery(event.target.value)} /></label><select aria-label="下发目标产线" value={group} onChange={(event) => setGroup(event.target.value)}><option value="all">全部产线</option>{data.groups.map((name) => <option key={name}>{name}</option>)}</select></div>}
       <div className="f-batch-summary"><span>目标 <b>{chosen.length}</b> 台</span><span className="green">可执行 <b>{eligible.length}</b></span><span className={targets.length - eligible.length ? "orange" : "f-secondary"}>条件不符 <b>{targets.length - eligible.length}</b></span></div>

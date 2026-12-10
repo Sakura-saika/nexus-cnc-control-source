@@ -1,6 +1,6 @@
-import { createProgram, getMachine, getSetting, getStoredControlData, removeMachine, saveMachine, saveProgram, updateSettingValue } from "@/db";
+import { createProgram, getMachine, getProgram, getSetting, getStoredControlData, removeMachine, saveMachine, saveProgram, updateSettingValue } from "@/db";
 import { mutateFleet as mutateFleetState, readFleetState } from "@/db/fleet";
-import { addFleetEvent, claimMaintenance, finishMaintenance, selectDemoProgram, type FleetMode, type FleetState } from "@/lib/fleet";
+import { addFleetEvent, claimMaintenance, finishMaintenance, materialReservation, selectDemoProgram, type FleetMode, type FleetState } from "@/lib/fleet";
 import { wakeFleetRunner } from "@/lib/fleet-runner-client";
 import type { FleetSetting, MachineEngineeringData } from "@/lib/fleet-engineering";
 import { listMachinePrograms, probeMachine, readMachineAlarms, readMachineCapabilityValidation, readMachineMacros, readMachineProgram, readMachineSnapshot, writeMachineSetting, type GatewayCapabilities } from "@/lib/gateway";
@@ -24,6 +24,7 @@ function macroRange(from: unknown, count: unknown) {
   return { start, length };
 }
 function assertNoActiveOperation(state: FleetState, machineId: string, ownJobId?: string) {
+  if (materialReservation(state, machineId)) throw new Error("设备已有物料派发，请先处理物料任务");
   if (state.jobs.some((job) => job.id !== ownJobId && job.tasks.some((task) => task.machineId === machineId && ["queued", "running", "uncertain"].includes(task.status)))) throw new Error("设备有待执行、执行中或结果待核对的任务，请先在任务中心处理");
 }
 function demoSettings(state: FleetState, machineId: string): FleetSetting[] {
@@ -106,30 +107,33 @@ async function executeMachineAction(input: Record<string, unknown>, context: Ope
       const remote = mode === "demo" ? state.machinePrograms.find((item) => item.machineId === machineId && item.oNumber === oNumber) : await readMachineProgram(machine!.gateway_machine_id, oNumber);
       if (!remote?.content) throw new Error("机床程序不存在或内容为空");
       if (action === "readMachineProgram") return { ok: true, program: { oNumber, name: remote.name, content: remote.content } };
+      const targetProgramId = input.targetProgramId === undefined ? undefined : text(input.targetProgramId, "目标平台程序 ID");
+      if (!targetProgramId && input.expectedVersion !== undefined) throw new Error("更新已有平台程序必须明确提供 targetProgramId，不能仅按 O 号覆盖");
       const content = remote.content.replace(/\r\n?/g, "\n");
       if (new TextEncoder().encode(content).byteLength > 1_048_576) throw new Error("程序超过 1 MiB 平台限制");
       const invalid = validateFanucProgram(content, oNumber).find((item) => item.severity === "error");
       if (invalid) throw new Error(`机床程序完整性检查失败：${invalid.message}`);
       if (mode === "demo") {
         programId = await mutateFleet(mode, (stored) => {
-          const existing = stored.programs.find((item) => Number(item.oNumber.slice(1)) === Number(oNumber.slice(1)));
-          if (existing && existing.version !== input.expectedVersion) throw new Error("平台已有该程序，请确认覆盖并携带当前版本号；版本已变化时请刷新");
+          const existing = targetProgramId ? stored.programs.find(item => item.id === targetProgramId) : undefined;
+          if (targetProgramId && (!existing || existing.machineId !== machineId || Number(existing.oNumber.slice(1)) !== Number(oNumber.slice(1)))) throw new Error("目标平台程序必须属于当前机床且 O 号相同");
+          if (existing && existing.version !== input.expectedVersion) throw new Error("请携带目标平台程序当前版本号；版本已变化时请刷新");
           const now = new Date().toISOString();
           const id = existing?.id ?? crypto.randomUUID();
           if (existing) { existing.content = content; existing.version++; existing.status = "draft"; existing.updatedAt = now; }
-          else stored.programs.push({ id, oNumber, name: remote.name ?? `${machineId} 获取程序`, category: "机床导入", content, version: 1, status: "draft", updatedAt: now });
+          else stored.programs.push({ id, oNumber, machineId, name: `${machineId} · ${remote.name || oNumber}`, category: "机床导入", content, version: 1, status: "draft", updatedAt: now });
           addFleetEvent(stored, "获取机床程序", `${machineId} · ${oNumber}`, `已保存为草稿 v${existing?.version ?? 1}`, "success");
           return id;
         });
       } else {
-        const existing = (await getStoredControlData()).programs.find((item) => Number(item.o_number.slice(1)) === Number(oNumber.slice(1)));
+        const existing = targetProgramId ? await getProgram(targetProgramId) : null;
+        if (targetProgramId && (!existing || existing.machine_id !== machineId || Number(existing.o_number.slice(1)) !== Number(oNumber.slice(1)))) throw new Error("目标平台程序必须属于当前机床且 O 号相同");
         if (existing) {
           if (existing.version !== input.expectedVersion) throw new Error("平台已有该程序，请确认覆盖并携带当前版本号；版本已变化时请刷新");
           await saveProgram({ id: existing.id, content, expectedVersion: existing.version, message: `从 ${machineId} 获取` }, actor);
           programId = existing.id;
         } else {
-          await createProgram({ oNumber, content, name: remote.name || `${machineId} 获取程序`, category: "机床导入", machineModel: machine!.controller }, actor);
-          programId = (await getStoredControlData()).programs.find((item) => item.o_number === oNumber)?.id;
+          programId = await createProgram({ oNumber, content, name: `${machineId} · ${remote.name || oNumber}`, category: "机床导入", machineModel: machine!.controller, machineId }, actor);
         }
         await mutateFleet(mode, (stored) => addFleetEvent(stored, "获取机床程序", `${machineId} · ${oNumber}`, "已保存到统一程序库，待审批", "success"));
       }

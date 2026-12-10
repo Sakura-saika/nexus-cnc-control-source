@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Command, FleetData, FleetMode } from "@/lib/fleet";
 import { DeviceWorkspace } from "./components/DeviceWorkspace";
 import { ProgramWorkspace } from "./components/ProgramWorkspace";
+import { MaterialWorkspace } from "./components/MaterialWorkspace";
 import { AiAssistant } from "./components/AiAssistant";
 import { Button, Modal, formatTime } from "./components/ui";
 import { FleetTable, CommandDialog } from "./components/DeviceOperations";
@@ -12,12 +13,13 @@ import { Jobs, RecentJob, Audit } from "./components/TaskCenter";
 import { Settings, GroupDialog, AddMachineDialog } from "./components/SystemSettings";
 import "./fleet.css";
 
-type Page = "machines" | "programs" | "jobs" | "settings";
+type Page = "machines" | "programs" | "materials" | "jobs" | "settings";
 type Dialog = { type: "command"; command: Command; ids: string[]; programId?: string; chooseTargets?: boolean } | { type: "group"; ids: string[] } | { type: "add" } | { type: "reset" } | { type: "mode"; next: FleetMode } | null;
 type RequestFn = (payload: Record<string, unknown>) => Promise<FleetData | null>;
 const pages = {
   machines: { title: "设备工作台", description: "按产线查看设备，选择目标后执行操作。", icon: Cpu },
   programs: { title: "程序库", description: "统一管理程序版本、审批与设备下发记录。", icon: FileCode2 },
+  materials: { title: "物料派发", description: "按设备与物料匹配固定方案，本地确认后仅保存程序。", icon: Factory },
   jobs: { title: "任务中心", description: "跟踪每台设备的执行结果，查询完整操作过程。", icon: ListChecks },
   settings: { title: "系统设置", description: "管理设备登记、产线分组和接入能力。", icon: Settings2 },
 };
@@ -136,6 +138,7 @@ export function FleetConsole() {
           </div>
           <div hidden={page !== "programs"}><ProgramWorkspace key={`${mode}-${generation}`} data={data} busy={busy || engineeringBusy} request={request} onDirtyChange={setHasDraft} initialProgramId={programId} initialProgramRequest={programRequest} onBrowseMachines={() => { if (engineeringBusy) return; setFocused(""); navigate("machines"); }} onDeploy={(id) => setDialog({ type: "command", command: "deploy", ids: [], chooseTargets: true, programId: id })} /></div>
           <div hidden={page !== "jobs"}><div className="f-tabs f-page-tabs"><button className={!records ? "active" : ""} onClick={() => setRecords(false)}><ListChecks size={16} />执行任务<span>{data.jobs.length}</span></button><button className={records ? "active" : ""} onClick={() => setRecords(true)}><History size={16} />操作记录</button></div>{records ? <Audit data={data} /> : <Jobs data={data} selectedId={jobId} onSelect={setJobId} busy={busy} onCancel={async (id) => { await request({ action: "cancelJob", jobId: id }); }} onAcknowledge={async (id, machineId, note) => !!await request({ action: "acknowledgeTask", jobId: id, machineId, note })} />}</div>
+          <div hidden={page !== "materials"}><MaterialWorkspace key={`${mode}-${generation}`} data={data} disabled={busy || engineeringBusy} onRefresh={refresh} onBusyChange={setEngineeringBusy} onOpenJob={showJob} /></div>
           {page === "settings" && <Settings section={settingsSection} onSectionChange={setSettingsSection} onAiSaved={() => setAiSettingsRevision((value) => value + 1)} onOpenAssistant={() => setAiOpenRequest((value) => value + 1)} data={data} disabled={busy || engineeringBusy} onAdd={() => setDialog({ type: "add" })} onCreateGroup={() => setDialog({ type: "group", ids: [] })} onDevice={selectDevice} onGroup={(name) => { setGroup(name); setFocused(""); navigate("machines"); }} onReset={() => setDialog({ type: "reset" })} />}
           {recentJob && page !== "jobs" && <RecentJob job={recentJob} onOpen={() => showJob(recentJob.id)} onDismiss={() => setRecentJobId("")} />}
         </>}
@@ -147,7 +150,7 @@ export function FleetConsole() {
     {data && dialog?.type === "add" && <AddMachineDialog data={data} busy={busy} onClose={closeDialog} onSubmit={async (payload) => { if (await request({ action: "addMachine", ...payload })) { setDialog(null); setToast("设备已登记"); } }} />}
     {dialog?.type === "mode" && <Modal title="切换工作区" detail="程序库还有未保存的编辑。切换环境会丢弃这些编辑，已提交的后台任务会继续执行。" onClose={closeDialog}><div className="f-modal-actions"><Button onClick={closeDialog}>保留编辑</Button><Button danger onClick={() => applyMode(dialog.next)}>丢弃编辑并切换</Button></div></Modal>}
     {dialog?.type === "reset" && <Modal title="恢复初始演示数据" detail="将清除演示中的程序编辑、分组和任务，恢复初始虚拟设备。真实工作区不受影响。" onClose={closeDialog}><div className="f-modal-actions"><Button onClick={closeDialog}>取消</Button><Button danger disabled={busy} onClick={async () => { if (await request({ action: "resetDemo" })) { setDialog(null); setSelected([]); setFocused(""); setGroup("all"); setRecentJobId(""); setHasDraft(false); setGeneration((value) => value + 1); setToast("演示数据已恢复"); } }}>确认恢复演示数据</Button></div></Modal>}
-    <AiAssistant mode={mode} context={{ machineIds: selectedIds, viewedMachineId: page === "machines" && viewed ? viewed.id : undefined, page }} settingsRevision={aiSettingsRevision} openRequest={aiOpenRequest} onOpenSettings={showAiSettings} onOpenJob={showJob} onWorkspaceChange={refresh} />
+    <AiAssistant mode={mode} context={{ machineIds: selectedIds, viewedMachineId: page === "machines" && viewed ? viewed.id : undefined, page: page === "materials" ? "programs" : page }} settingsRevision={aiSettingsRevision} openRequest={aiOpenRequest} onOpenSettings={showAiSettings} onOpenJob={showJob} onWorkspaceChange={refresh} />
     {toast && <div className="f-toast" role="status"><span>{toast}</span><button aria-label="关闭提示" onClick={() => setToast("")}><X size={17} /></button></div>}
   </div>;
 }

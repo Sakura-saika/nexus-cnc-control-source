@@ -130,6 +130,27 @@ namespace Nexus.FocasGateway
                     if (!clients.TryGetValue(machineId, out focas)) throw new GatewayException(404, "设备不在网关配置中");
                 }
 
+                if (context.Request.HttpMethod == "GET" && path.StartsWith("/v1/machines/", StringComparison.Ordinal) && path.EndsWith("/programs:inspect", StringComparison.Ordinal))
+                {
+                    const string prefix = "/v1/machines/";
+                    const string suffix = "/programs:inspect";
+                    string id = Uri.UnescapeDataString(path.Substring(prefix.Length, path.Length - prefix.Length - suffix.Length));
+                    string oNumber = context.Request.QueryString["oNumber"];
+                    if (String.IsNullOrEmpty(oNumber)) throw new GatewayException(400, "缺少 oNumber");
+                    WriteJson(context.Response, 200, focas.InspectProgram(id, oNumber));
+                    statusCode = 200;
+                    return;
+                }
+                if (context.Request.HttpMethod == "POST" && path.StartsWith("/v1/machines/", StringComparison.Ordinal) && path.EndsWith("/programs:deploy-safe", StringComparison.Ordinal))
+                {
+                    const string prefix = "/v1/machines/";
+                    const string suffix = "/programs:deploy-safe";
+                    string id = Uri.UnescapeDataString(path.Substring(prefix.Length, path.Length - prefix.Length - suffix.Length));
+                    Dictionary<string, object> input = ReadObject(context.Request);
+                    WriteJson(context.Response, 200, focas.DeployProgramSafely(id, RequiredString(input, "oNumber"), RequiredString(input, "content"), RequiredString(input, "sha256"), RequiredString(input, "expiresAt")));
+                    statusCode = 200;
+                    return;
+                }
                 if (context.Request.HttpMethod == "POST" && path.StartsWith("/v1/machines/", StringComparison.Ordinal) && path.EndsWith("/programs:deploy", StringComparison.Ordinal))
                 {
                     const string prefix = "/v1/machines/";

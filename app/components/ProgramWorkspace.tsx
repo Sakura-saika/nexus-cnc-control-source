@@ -2,7 +2,7 @@
 
 import { AlertTriangle, ArrowDownToLine, Check, CheckCircle2, ChevronRight, FileCode2, FolderOpen, Plus, RotateCcw, Save, Search, ShieldCheck, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import type { FleetData, FleetProgram } from "@/lib/fleet";
+import type { FleetData, FleetProgram, FleetMachine } from "@/lib/fleet";
 import { normalizeONumber, validateFanucProgram } from "@/lib/gcode";
 import { NcEditor, type NcEditorHandle } from "./NcEditor";
 import "./program-workspace.css";
@@ -39,7 +39,7 @@ export function ProgramWorkspace({ data, busy, request, onDeploy, onDirtyChange,
   const diagnostics = useMemo(() => validateFanucProgram(content, program?.oNumber), [content, program?.oNumber]);
   const errors = diagnostics.filter((item) => item.severity === "error");
   const warnings = diagnostics.filter((item) => item.severity === "warning");
-  const programs = data.programs.filter((item) => `${item.oNumber} ${item.name} ${item.category}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const programs = data.programs.filter((item) => `${item.oNumber} ${item.name} ${item.category} ${item.machineId ?? ""} ${item.id}`.toLowerCase().includes(query.trim().toLowerCase()));
   const deployments = useMemo(() => {
     if (!program) return [];
     return (data.deployments ?? []).filter((item) => item.programId === program.id).sort((a, b) => a.machineId.localeCompare(b.machineId));
@@ -85,14 +85,14 @@ export function ProgramWorkspace({ data, busy, request, onDeploy, onDirtyChange,
       <div className="pw-library-items">{programs.map((item) => {
         const local = drafts[item.id];
         const unsaved = !!local && local.content !== local.baseContent;
-        return <button key={item.id} className={`pw-program-item ${item.id === program?.id ? "is-active" : ""}`} aria-pressed={item.id === program?.id} onClick={() => selectProgram(item.id)}><FileCode2 size={19} /><span><span className="pw-program-number">{item.oNumber}<small>v{item.version}</small>{unsaved && <i aria-label="未保存修改" title="未保存修改" />}</span><strong>{item.name}</strong><span className={`pw-status ${approved(item) ? "approved" : "draft"}`}>{approved(item) ? "已批准" : item.status === "review" ? "待批准" : "草稿"}</span></span><ChevronRight size={14} /></button>;
+        return <button key={item.id} title={`程序 ID：${item.id}`} className={`pw-program-item ${item.id === program?.id ? "is-active" : ""}`} aria-pressed={item.id === program?.id} onClick={() => selectProgram(item.id)}><FileCode2 size={19} /><span><span className="pw-program-number">{item.oNumber}<small>v{item.version}</small>{unsaved && <i aria-label="未保存修改" title="未保存修改" />}</span><strong>{item.name}</strong><small className="pw-scope">{item.machineId ?? "未限定设备"} · #{item.id.slice(0, 8)}</small><span className={`pw-status ${approved(item) ? "approved" : "draft"}`}>{approved(item) ? "已批准" : item.status === "review" ? "待批准" : "草稿"}</span></span><ChevronRight size={14} /></button>;
       })}{!programs.length && <div className="pw-no-results">{query ? "没有匹配的程序" : "程序库尚无程序"}</div>}</div>
       <div className="pw-library-footer">{dirtyCount > 0 && <p><span className="pw-draft-dot" />{dirtyCount} 个程序有未保存修改</p>}{onBrowseMachines && <button className="pw-text-button" onClick={onBrowseMachines}><ArrowDownToLine size={15} />从设备获取程序</button>}<small>平台版本与机床内存分别管理</small></div>
     </aside>
 
     {program ? <section className="pw-document" aria-label={`${program.oNumber} 程序编辑`}>
       <header className="pw-document-heading"><div><span className="pw-document-number"><FileCode2 size={19} />{program.oNumber}<span className={`pw-status ${approved(program) ? "approved" : "draft"}`}>{approved(program) ? "已批准" : "草稿"}</span></span><h2>{program.name}</h2></div><div className="pw-actions"><button className="pw-button" disabled={busy || !dirty} onClick={() => conflict ? setModal("conflict") : void save(draft?.version ?? program.version)}><Save size={15} />保存版本</button><button className="pw-button" disabled={busy || dirty || !!errors.length || approved(program)} title={approvalHint} onClick={() => { setApprovalVersion(program.version); setModal("approve"); }}><ShieldCheck size={15} />批准</button><button className="pw-button primary" disabled={busy || dirty || !approved(program)} title={deployHint} onClick={() => onDeploy(program.id)}><ArrowDownToLine size={15} />下发至设备</button></div></header>
-      <div className="pw-document-meta"><span>平台 v{program.version} · {dateLabel(program.updatedAt)}</span><span>{dirty ? `未保存 · 基于 v${draft?.version}` : "已保存"}</span><span>FANUC G-code · UTF-8</span>{dirty && <button disabled={busy} onClick={() => setModal("discard")}><RotateCcw size={13} />撤销本次修改</button>}</div>
+      <div className="pw-document-meta"><span>平台 v{program.version} · {dateLabel(program.updatedAt)}</span><span title={program.id}>{program.machineId ? `仅适用 ${program.machineId}` : "未限定设备，需逐机核对"} · #{program.id.slice(0, 8)}</span><span>{dirty ? `未保存 · 基于 v${draft?.version}` : "已保存"}</span><span>FANUC G-code · UTF-8</span>{dirty && <button disabled={busy} onClick={() => setModal("discard")}><RotateCcw size={13} />撤销本次修改</button>}</div>
       {conflict && <div className="pw-notice warning" role="alert"><AlertTriangle size={17} /><span>平台版本已更新为 v{program.version}。你的修改仍基于 v{draft?.version}，保存前请比较两个版本。</span><button className="pw-text-button" disabled={busy} onClick={() => setModal("conflict")}>比较版本</button></div>}
       {feedback && <div className="pw-notice" role="status"><CheckCircle2 size={16} /><span>{feedback}</span><button className="pw-icon-button" aria-label="关闭提示" onClick={() => setFeedback("")}><X size={15} /></button></div>}
       <div className="pw-editor"><NcEditor key={`${data.mode}:${program.id}`} ref={editorRef} path={`nexus://${data.mode}/${program.id}.nc`} value={content} diagnostics={diagnostics} readOnly={busy} onChange={(next) => {
@@ -109,10 +109,10 @@ export function ProgramWorkspace({ data, busy, request, onDeploy, onDirtyChange,
       <section className="pw-deployments" aria-label="逐台下发版本"><div className="pw-section-heading"><strong><ArrowDownToLine size={15} />设备下发版本</strong><span>{deployments.length} 台</span><small>{data.mode === "demo" ? "演示记录 · 无实体设备写入" : "每台设备分别记录最后一次成功下发"}</small></div>{deployments.length ? <div className="pw-table-scroll"><table><thead><tr><th>设备</th><th>最近下发版本</th><th>校验结果</th><th>记录时间</th></tr></thead><tbody>{deployments.map((item) => <tr key={item.machineId}><td><b>{item.machineId}</b><small>{data.machines.find((machine) => machine.id === item.machineId)?.name ?? "设备已移除"}</small></td><td><span className={`pw-version ${item.version === program.version ? "current" : "outdated"}`}>v{item.version}</span><small>{item.version === program.version ? "与平台当前版本一致" : `平台当前为 v${program.version}`}</small></td><td>{item.source === "legacy" ? <span className="pw-record-warning">历史记录 · 待核对</span> : <span className="pw-record-success">{data.mode === "demo" ? "演示下发完成" : "回读一致"}</span>}</td><td>{dateLabel(item.verifiedAt)}</td></tr>)}</tbody></table></div> : <p className="pw-empty-deployments">当前程序尚无成功下发记录。批准版本后，明确选择目标设备再下发。</p>}</section>
     </section> : <section className="pw-empty"><FileCode2 size={36} /><h2>建立统一的程序库</h2><p>新建 NC 程序，或从设备内存获取已有程序，再进行编辑、批准和下发。</p><button className="pw-button primary" disabled={busy} onClick={() => setModal("new")}><Plus size={16} />新建程序</button>{onBrowseMachines && <button className="pw-text-button" onClick={onBrowseMachines}>从设备获取程序</button>}</section>}
 
-    {modal === "new" && <NewProgramDialog busy={busy} existing={data.programs} onClose={() => setModal(null)} onCreate={async (payload) => {
+    {modal === "new" && <NewProgramDialog busy={busy} machines={data.machines} onClose={() => setModal(null)} onCreate={async (payload) => {
       const result = await request({ action: "createProgram", ...payload });
       if (!result) return false;
-      const created = result.programs.find((item) => !data.programs.some((previous) => previous.id === item.id));
+      const created = result.programs.find((item) => item.id === result.createdProgramId);
       if (created) selectProgram(created.id);
       setQuery(""); setModal(null); setFeedback("新程序已创建为草稿，可以开始编辑。"); return true;
     }} />}
@@ -134,9 +134,11 @@ function ProgramDialog({ title, children, onClose, busy, wide = false }: { title
   return <dialog ref={dialogRef} className={`pw-dialog ${wide ? "wide" : ""}`} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}><header><h2 id={titleId}>{title}</h2><button className="pw-icon-button" aria-label="关闭对话框" disabled={busy} onClick={onClose}><X size={19} /></button></header><div className="pw-dialog-content">{children}</div></dialog>;
 }
 
-function NewProgramDialog({ busy, existing, onClose, onCreate }: { busy: boolean; existing: FleetProgram[]; onClose: () => void; onCreate: (payload: { oNumber: string; name: string; content: string }) => Promise<boolean> }) {
+function NewProgramDialog({ busy, machines, onClose, onCreate }: { busy: boolean; machines: FleetMachine[]; onClose: () => void; onCreate: (payload: { oNumber: string; name: string; content: string; machineId?: string; requestId: string }) => Promise<boolean> }) {
   const [oNumber, setONumber] = useState("");
   const [name, setName] = useState("");
+  const [machineId, setMachineId] = useState("");
+  const submission = useRef<{ key: string; requestId: string } | null>(null);
   const [error, setError] = useState("");
   const [imported, setImported] = useState<{ name: string; content: string } | null>(null);
   const [fileError, setFileError] = useState("");
@@ -146,9 +148,11 @@ function NewProgramDialog({ busy, existing, onClose, onCreate }: { busy: boolean
     event.preventDefault(); setError("");
     try {
       const normalized = normalizeONumber(oNumber);
-      if (existing.some((item) => Number(item.oNumber.slice(1)) === Number(normalized.slice(1)))) throw new Error("程序号已存在，请选择现有程序或使用其他 O 号。");
       if (!name.trim()) throw new Error("请填写程序名称。");
-      if (!await onCreate({ oNumber: normalized, name: name.trim(), content: imported?.content ?? `%\n${normalized}\n(PROGRAM DRAFT)\nG21 G17 G90\nM30\n%` })) setError("创建未完成。已保留输入，请查看错误信息后重试。");
+      const input = { oNumber: normalized, name: name.trim(), content: imported?.content ?? `%\n${normalized}\n(PROGRAM DRAFT)\nG21 G17 G90\nM30\n%`, ...(machineId ? { machineId } : {}) };
+      const key = JSON.stringify(input);
+      if (submission.current?.key !== key) submission.current = { key, requestId: crypto.randomUUID() };
+      if (!await onCreate({ ...input, requestId: submission.current.requestId })) setError("创建未完成。已保留输入，请查看错误信息后重试。");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "无法创建程序。"); }
   }}><label className="pw-file-import">导入 NC 文件（可选）<input type="file" accept=".nc,.cnc,.tap,.txt,text/plain" disabled={busy || reading} onChange={async (event) => {
     const file = event.target.files?.[0];
@@ -165,5 +169,5 @@ function NewProgramDialog({ busy, existing, onClose, onCreate }: { busy: boolean
       setImported({ name: file.name, content: source }); setONumber(match[1].toUpperCase()); setName(file.name.replace(/\.[^.]+$/, "").slice(0, 80));
     } catch (reason) { if (sequence === importSequence.current) { setImported(null); setFileError(reason instanceof Error ? reason.message : "无法读取此文件。"); } }
     finally { if (sequence === importSequence.current) setReading(false); }
-  }} /><small>{imported ? `已读取 ${imported.name} · ${imported.content.split("\n").length} 行` : "支持 .nc / .cnc / .tap / .txt，最大 1 MiB"}</small></label>{(imported || fileError) && <button className="pw-text-button pw-clear-import" type="button" disabled={busy || reading} onClick={() => { setImported(null); setFileError(""); setError(""); }}>清除导入，使用空白模板</button>}{fileError && <p className="pw-form-error" role="alert">{fileError}</p>}<div className="pw-form-fields"><label>程序号<input autoFocus value={oNumber} onChange={(event) => setONumber(event.target.value.toUpperCase())} placeholder="例如 O1001" maxLength={9} required disabled={busy || reading} readOnly={!!imported} /><small>{imported ? "使用文件中的 O 号" : "O 加 1–8 位数字，在当前环境中唯一"}</small></label><label>程序名称<input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 底座精加工" maxLength={80} required disabled={busy || reading} /></label></div><p className="pw-helper">{imported ? "文件内容将保存为程序草稿，可在编辑器中检查和修改。" : "将创建基础 NC 模板，内容保存到平台程序库。"}</p>{error && <p className="pw-form-error" role="alert">{error}</p>}<div className="pw-dialog-actions"><button className="pw-button" type="button" disabled={busy} onClick={onClose}>取消</button><button className="pw-button primary" type="submit" disabled={busy || reading || !!fileError}>{reading ? "正在读取文件…" : "创建并编辑"}</button></div></form></ProgramDialog>;
+  }} /><small>{imported ? `已读取 ${imported.name} · ${imported.content.split("\n").length} 行` : "支持 .nc / .cnc / .tap / .txt，最大 1 MiB"}</small></label>{(imported || fileError) && <button className="pw-text-button pw-clear-import" type="button" disabled={busy || reading} onClick={() => { setImported(null); setFileError(""); setError(""); }}>清除导入，使用空白模板</button>}{fileError && <p className="pw-form-error" role="alert">{fileError}</p>}<label className="pw-device-scope">适用设备<select value={machineId} onChange={event => setMachineId(event.target.value)} disabled={busy || reading}><option value="">未限定设备（需逐机核对）</option>{machines.map(machine => <option key={machine.id} value={machine.id}>{machine.id} · {machine.name}</option>)}</select><small>指定后仅允许向该设备下发；程序型号不会替代设备绑定。</small></label><div className="pw-form-fields"><label>程序号<input autoFocus value={oNumber} onChange={(event) => setONumber(event.target.value.toUpperCase())} placeholder="例如 O1001" maxLength={9} required disabled={busy || reading} readOnly={!!imported} /><small>{imported ? "使用文件中的 O 号" : "O 加 1–8 位数字；同号程序按独立 ID 管理"}</small></label><label>程序名称<input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 底座精加工" maxLength={80} required disabled={busy || reading} /></label></div><p className="pw-helper">{imported ? "文件内容将保存为程序草稿，可在编辑器中检查和修改。" : "将创建基础 NC 模板，内容保存到平台程序库。"}</p>{error && <p className="pw-form-error" role="alert">{error}</p>}<div className="pw-dialog-actions"><button className="pw-button" type="button" disabled={busy} onClick={onClose}>取消</button><button className="pw-button primary" type="submit" disabled={busy || reading || !!fileError}>{reading ? "正在读取文件…" : "创建并编辑"}</button></div></form></ProgramDialog>;
 }

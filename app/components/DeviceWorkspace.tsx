@@ -124,8 +124,7 @@ function DeviceWorkspaceContent({ data, machine, request, onCommand, onClose, on
   };
   const importProgram = async () => {
     if (!importNumber) return;
-    const existing = data.programs.find((program) => sameProgramNumber(program.oNumber, importNumber));
-    const result = await mutate("pullProgram", { oNumber: importNumber, ...(existing ? { expectedVersion: existing.version } : {}) });
+    const result = await mutate("pullProgram", { oNumber: importNumber });
     if (result) {
       setImportNumber(null);
       await onRefresh();
@@ -166,7 +165,6 @@ function DeviceWorkspaceContent({ data, machine, request, onCommand, onClose, on
     document.getElementById(`${tabPrefix}-${sections[next].id}`)?.focus();
   };
   const activeSetting = details?.settings.find((setting) => setting.id === settingId);
-  const existingImport = data.programs.find((program) => sameProgramNumber(program.oNumber, importNumber));
   const recentTasks = data.jobs.flatMap((job) => job.tasks.filter((task) => task.machineId === machine.id).map((task) => ({ job, task }))).slice(0, 5);
   const sectionError = (key: string) => details?.errors[key] ? <p className="dw-inline-error" role="status"><AlertTriangle size={16} />{details.errors[key]}</p> : null;
 
@@ -191,8 +189,8 @@ function DeviceWorkspaceContent({ data, machine, request, onCommand, onClose, on
       {section === "programs" && <>
         <div className="dw-section-heading"><div><h3>机床内存中的程序</h3><p>获取到平台程序库后，可编辑、审批并选择设备下发。</p></div><span>{details?.programs.length ?? "—"} 个程序</span></div>
         {sectionError("programs")}
-        {!details && loading ? <Empty text="正在读取机床程序目录…" /> : !details?.programs.length ? <Empty text={details?.errors.programs ? "程序目录未读取成功" : "机床内存中暂无程序"} /> : <div className="dw-table-wrap"><table className="dw-table"><thead><tr><th>程序号</th><th>机床注释</th><th>大小</th><th>平台程序库</th><th>操作</th></tr></thead><tbody>{details.programs.map((program) => { const local = data.programs.find((item) => sameProgramNumber(item.oNumber, program.oNumber)); return <tr key={program.oNumber}><td><strong>{program.oNumber}</strong>{sameProgramNumber(machine.program, program.oNumber) && <small className="dw-current">当前加工</small>}</td><td>{program.comment || "—"}</td><td>{program.size.toLocaleString("zh-CN")} B</td><td>{local ? `已有 v${local.version}` : "尚未获取"}</td><td><div className="dw-row-actions"><button className="dw-button" disabled={busy} onClick={() => void preview(program.oNumber)}>查看</button><button className="dw-button" disabled={busy} onClick={() => { setImportNumber(program.oNumber); setNotice(""); }}><Download size={14} />获取到库</button></div></td></tr>; })}</tbody></table></div>}
-        {importNumber && <div className="dw-inline-confirm"><div><h4>获取 {importNumber} 到平台程序库</h4><p>{existingImport ? `平台已有 v${existingImport.version}。获取后会保存为新的草稿版本，需要重新审批。` : "从当前设备读取内容并保存为草稿，随后进入统一程序编辑器。"}</p><small>来源：{machine.id} · {data.mode === "demo" ? "演示机床" : "真实机床"}</small></div><div className="dw-row-actions"><button className="dw-button" disabled={busy} onClick={() => setImportNumber(null)}>取消</button><button className="dw-button primary" disabled={busy} onClick={() => void importProgram()}>确认获取并编辑<ChevronRight size={15} /></button></div></div>}
+        {!details && loading ? <Empty text="正在读取机床程序目录…" /> : !details?.programs.length ? <Empty text={details?.errors.programs ? "程序目录未读取成功" : "机床内存中暂无程序"} /> : <div className="dw-table-wrap"><table className="dw-table"><thead><tr><th>程序号</th><th>机床注释</th><th>大小</th><th>平台程序库</th><th>操作</th></tr></thead><tbody>{details.programs.map((program) => { const local = data.programs.filter((item) => item.machineId === machine.id && sameProgramNumber(item.oNumber, program.oNumber)); return <tr key={program.oNumber}><td><strong>{program.oNumber}</strong>{sameProgramNumber(machine.program, program.oNumber) && <small className="dw-current">当前加工</small>}</td><td>{program.comment || "—"}</td><td>{program.size.toLocaleString("zh-CN")} B</td><td>{local.length ? `本机 ${local.length} 份独立程序` : "本机暂无专用程序"}</td><td><div className="dw-row-actions"><button className="dw-button" disabled={busy} onClick={() => void preview(program.oNumber)}>查看</button><button className="dw-button" disabled={busy} onClick={() => { setImportNumber(program.oNumber); setNotice(""); }}><Download size={14} />获取到库</button></div></td></tr>; })}</tbody></table></div>}
+        {importNumber && <div className="dw-inline-confirm"><div><h4>获取 {importNumber} 到平台程序库</h4><p>从当前设备读取内容，创建本机的独立草稿并进入编辑器。同号平台程序保留，获取的草稿需重新审批。</p><small>来源：{machine.id} · {data.mode === "demo" ? "演示机床" : "真实机床"}</small></div><div className="dw-row-actions"><button className="dw-button" disabled={busy} onClick={() => setImportNumber(null)}>取消</button><button className="dw-button primary" disabled={busy} onClick={() => void importProgram()}>确认获取并编辑<ChevronRight size={15} /></button></div></div>}
         {remote && <div className="dw-card"><div className="dw-card-heading"><h3>{remote.oNumber} <span>· 机床内容预览</span></h3><div className="dw-row-actions">{data.mode === "demo" && <button className="dw-button" disabled={busy || !online || Boolean(maintenanceBlocker) || sameProgramNumber(machine.program, remote.oNumber)} onClick={() => void selectProgram(remote.oNumber)}>{sameProgramNumber(machine.program, remote.oNumber) ? "当前加工程序" : "设为加工程序"}</button>}<button className="dw-icon" aria-label="关闭程序预览" onClick={() => setRemote(null)}><X size={17} /></button></div></div><pre className="dw-program-preview" tabIndex={0}>{remote.content}</pre></div>}
       </>}
       {section === "alarms" && <>
