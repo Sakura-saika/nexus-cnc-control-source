@@ -23,7 +23,7 @@ namespace Nexus.FocasGateway
         {
             return new GatewayConfig {
                 ListenPrefix = ListenPrefix, Token = Token, FocasDllDirectory = FocasDllDirectory,
-                LogDirectory = LogDirectory, ProgramEncodingCodePage = ProgramEncodingCodePage,
+                LogDirectory = LogDirectory, ProgramEncodingCodePage = machine.ProgramEncodingCodePage ?? ProgramEncodingCodePage,
                 ProgramDirectory = ProgramDirectory, Machine = machine,
                 AllowedProgramNumbers = machine.AllowedProgramNumbers ?? (legacySingleMachine ? AllowedProgramNumbers : new int[0]),
                 WritableSettings = machine.WritableSettings ?? (legacySingleMachine ? WritableSettings : new WritableSettingConfig[0])
@@ -67,7 +67,7 @@ namespace Nexus.FocasGateway
                 throw new InvalidDataException("FocasDllDirectory 中未找到 Fwlib32.dll");
             if (String.IsNullOrWhiteSpace(LogDirectory)) throw new InvalidDataException("LogDirectory 不能为空");
             if (ProgramEncodingCodePage == 0) ProgramEncodingCodePage = 932;
-            try { System.Text.Encoding.GetEncoding(ProgramEncodingCodePage); }
+            try { ProgramTextCodec.ValidateCodePage(ProgramEncodingCodePage); }
             catch { throw new InvalidDataException("ProgramEncodingCodePage 无效"); }
             if (String.IsNullOrWhiteSpace(ProgramDirectory)) ProgramDirectory = "//CNC_MEM/USER/PATH1/";
             if (AllowedProgramNumbers == null) AllowedProgramNumbers = new int[0];
@@ -95,6 +95,10 @@ namespace Nexus.FocasGateway
 
     internal sealed class MachineConfig
     {
+        public int? ProgramEncodingCodePage { get; set; }
+        public bool NonAsciiProgramCommentsConfirmed { get; set; }
+        public int ProgramCommentMaxBytes { get; set; }
+        public int ProgramLineMaxBytes { get; set; }
         public string Id { get; set; }
         public string Name { get; set; }
         public string ControllerName { get; set; }
@@ -106,6 +110,8 @@ namespace Nexus.FocasGateway
 
         internal void Validate()
         {
+            if (ProgramEncodingCodePage.HasValue) ProgramTextCodec.ValidateCodePage(ProgramEncodingCodePage.Value);
+            if (ProgramCommentMaxBytes < 0 || ProgramCommentMaxBytes > 1048576 || ProgramLineMaxBytes < 0 || ProgramLineMaxBytes > 1048576) throw new InvalidDataException("程序注释或行字节限制必须为 0（未配置）至 1048576");
             if (String.IsNullOrWhiteSpace(Id) || !System.Text.RegularExpressions.Regex.IsMatch(Id, "^[A-Za-z0-9_-]+$")) throw new InvalidDataException("Machine.Id 只允许字母、数字、下划线和连字符");
             if (AllowedProgramNumbers != null) foreach (int number in AllowedProgramNumbers) if (number < 1 || number > 99999999) throw new InvalidDataException("设备程序白名单无效");
             if (WritableSettings != null) foreach (WritableSettingConfig setting in WritableSettings) { if (setting == null) throw new InvalidDataException("设置白名单不能为空项"); setting.Validate(); }

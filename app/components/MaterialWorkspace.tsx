@@ -4,6 +4,7 @@ import type { FleetData } from "@/lib/fleet";
 import { dispatchStatusLabels, type MaterialDispatch } from "@/lib/material-dispatch";
 import { Button, Modal } from "./ui";
 import { MaterialOverview } from "./MaterialOverview";
+import { ProgramTextCheck, useProgramTextCheck } from "./ProgramTextCheck";
 import { programLabel } from "@/lib/program-label";
 import "./material-workspace.css";
 
@@ -22,6 +23,7 @@ export function MaterialWorkspace({ data, disabled, onRefresh, onBusyChange, onO
   const submission = useRef<{ key: string; requestId: string } | null>(null);
   const workspace = data.material ?? { recipes: [], dispatches: [] };
   const detail = workspace.dispatches.find(item => item.id === detailId) ?? (receipt?.id === detailId ? receipt : null);
+  const textCheck = useProgramTextCheck(data.mode, detail?.status === "awaiting_approval" ? detail.recipe?.programId : undefined, detail?.recipe?.programVersion, detail ? [detail.machineId] : []);
   const program = data.programs.find(item => item.id === programId);
   const machine = data.machines.find(item => item.id === machineId);
   const unavailable = busy || disabled;
@@ -81,9 +83,10 @@ export function MaterialWorkspace({ data, disabled, onRefresh, onBusyChange, onO
       <dl className="material-details"><dt>设备</dt><dd>{detail.machineId}</dd><dt>物料 / 版本 / 工序</dt><dd>{detail.materialCode} / {detail.materialRevision ?? "—"} / {detail.operationCode ?? "—"}</dd><dt>方案与程序</dt><dd>{detail.recipe ? `${detail.recipe.name} · ${detail.recipe.oNumber} v${detail.recipe.programVersion}` : "没有唯一匹配方案"}</dd><dt>平台程序 ID</dt><dd className="material-hash">{detail.recipe?.programId ?? "—"}</dd><dt>SHA-256</dt><dd className="material-hash">{detail.recipe?.sha256 ?? "—"}</dd><dt>请求编号</dt><dd className="material-hash">{detail.requestId}</dd><dt>来源</dt><dd>{detail.actor}</dd><dt>有效期至</dt><dd>{new Date(detail.expiresAt).toLocaleString("zh-CN")}</dd></dl>
       <p>{detail.message}</p>{error && <p className="f-error" role="alert">{error}</p>}
       {detail.status === "awaiting_approval" && <p className="material-notice">请核对现场设备处于 EDIT、停止且无报警。遇到同号不同内容程序会阻断，不覆盖。</p>}
+      {detail.status === "awaiting_approval" && <ProgramTextCheck check={textCheck} disabled={unavailable} />}
       <div className="f-modal-actions"><Button disabled={busy} onClick={() => setDetailId("")}>关闭</Button>{detail.jobId && <Button disabled={busy} onClick={() => { setDetailId(""); onOpenJob(detail.jobId!); }}>查看任务</Button>}
         {["awaiting_approval", "queued"].includes(detail.status) && <Button disabled={unavailable} onClick={async () => { if (await send({ action: "cancelDispatch", id: detail.id })) setDetailId(""); }}>取消派发</Button>}
-        {detail.status === "awaiting_approval" && <Button primary disabled={unavailable} onClick={async () => { if (await send({ action: "approveDispatch", id: detail.id })) { setDetailId(""); setNotice("任务已提交，请以派发记录中的回读验证结果为准。"); } }}>确认仅保存，禁止运行</Button>}
+        {detail.status === "awaiting_approval" && <Button primary disabled={unavailable || !textCheck.ready} onClick={async () => { if (await send({ action: "approveDispatch", id: detail.id })) { setDetailId(""); setNotice("任务已提交，请以派发记录中的回读验证结果为准。"); } }}>确认仅保存，禁止运行</Button>}
       </div>
     </Modal>}
   </section>;

@@ -1,3 +1,5 @@
+import { inspectProgramText } from "./program-text";
+
 export type ProgramDiagnostic = {
   severity: "error" | "warning" | "info";
   line: number;
@@ -21,7 +23,7 @@ export function normalizeProgram(content: string): string {
 export function validateFanucProgram(content: string, expectedONumber?: string): ProgramDiagnostic[] {
   const normalized = content.replace(/\r\n?/g, "\n");
   const lines = normalized.split("\n");
-  const diagnostics: ProgramDiagnostic[] = [];
+  const diagnostics: ProgramDiagnostic[] = inspectProgramText(normalized);
 
   if (new TextEncoder().encode(normalized).byteLength > MAX_PROGRAM_BYTES) {
     diagnostics.push({ severity: "error", line: 1, message: "程序超过 1 MiB 平台限制" });

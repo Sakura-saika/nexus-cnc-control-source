@@ -9,13 +9,13 @@ if not exist "%CSC%" (
 )
 
 if not exist "bin" mkdir "bin"
-"%CSC%" /nologo /target:exe /platform:x86 /optimize+ /out:"bin\NexusFocasGateway.exe" /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll Program.cs GatewayConfig.cs FocasClient.cs GatewayServer.cs GatewayLog.cs
+"%CSC%" /nologo /target:exe /platform:x86 /optimize+ /out:"bin\NexusFocasGateway.exe" /reference:System.ServiceProcess.dll /reference:System.Web.Extensions.dll Program.cs GatewayConfig.cs ProgramTextCodec.cs FocasClient.cs GatewayServer.cs GatewayLog.cs
 if errorlevel 1 goto :failed
 
 if not exist "release\windows-x86" mkdir "release\windows-x86"
 copy /y "bin\NexusFocasGateway.exe" "release\windows-x86\NexusFocasGateway.exe" >nul
 if errorlevel 1 goto :failed
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $sha=[System.Security.Cryptography.SHA256]::Create(); try { $hash=[BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes('release\windows-x86\NexusFocasGateway.exe'))).Replace('-','').ToLowerInvariant(); [IO.File]::WriteAllText('release\windows-x86\NexusFocasGateway.exe.sha256', $hash + '  NexusFocasGateway.exe', [Text.Encoding]::ASCII) } finally { $sha.Dispose() }"
+powershell -NoProfile -Command "$hash=(Get-FileHash -Algorithm SHA256 'release\windows-x86\NexusFocasGateway.exe').Hash.ToLowerInvariant(); Set-Content -NoNewline -Encoding ASCII 'release\windows-x86\NexusFocasGateway.exe.sha256' ($hash + '  NexusFocasGateway.exe')"
 if errorlevel 1 goto :failed
 
 echo Built bin\NexusFocasGateway.exe

@@ -1,5 +1,7 @@
 # NEXUS CNC 边缘网关 API 契约
 
+2026-12-10 中文支持更新：增加 NC 文件编码选择与预览、逐机编码配置、写入前字符预检及严格回读。新 Web 的真实下发需要同时升级网关；完整配置、接口与兼容性边界见 [中文程序支持说明](chinese-program-support.md)。
+
 边缘网关运行在可访问 CNC 生产 VLAN 的 Windows 主机上，并使用 FANUC 官方 FOCAS2 SDK。NEXUS Worker 仅调用下列受控业务接口，不允许透传任意 FOCAS 函数。
 
 本简版按 2026-11-16 工作区实现校正。Web 业务接口、29 个 MCP 工具、AI 会话和完整错误语义见 [项目总结与完整 API 文档](api-reference.md)。

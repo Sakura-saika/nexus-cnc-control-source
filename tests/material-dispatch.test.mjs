@@ -32,7 +32,7 @@ const env = { INTEGRATION_CLIENTS: undefined, DB: {
   },
 } };
 globalThis.__materialTest = { control, env };
-const files = ['fleet', 'fleet-demo', 'gcode', 'operation-context', 'material-dispatch', 'integration-auth', 'material-http', 'material-service', 'fleet-executor'].map(name => [`lib/${name}.ts`, name]);
+const files = ['fleet', 'fleet-demo', 'gcode', 'program-text', 'operation-context', 'material-dispatch', 'integration-auth', 'material-http', 'material-service', 'fleet-executor'].map(name => [`lib/${name}.ts`, name]);
 files.push(['db/fleet.ts', 'fleet-db'], ['app/api/materials/route.ts', 'local-route'], ['app/api/integrations/v1/dispatches/route.ts', 'external-route']);
 for (const [input, name] of files) {
   const source = await readFile(new URL(`../${input}`, import.meta.url), 'utf8');
@@ -54,6 +54,7 @@ await writeFile(join(directory, 'gateway.mjs'), `
 const c = globalThis.__materialTest.control;
 export async function readMachineSnapshot() { return { status: 'ready', mode: c.mode ?? 'EDIT', alarm: null }; }
 export async function inspectMachineProgram() { c.inspections++; if (c.inspectError) throw new Error(c.inspectError); return c.inspection; }
+export async function validateMachineProgramText() { if (c.textError) throw new Error(c.textError); return { ok: true, encodedBytes: 42, textProfile: { profileId: "a".repeat(64), codePage: 932, encodingName: "shift_jis", nonAsciiCommentsConfirmed: false, maxCommentBytes: 0, maxLineBytes: 0, validationVersion: 1 } }; }
 export async function deployMachineProgramSafely() { c.safeCalls++; if (c.saveError) throw new Error(c.saveError); return c.saveResult; }
 export async function deployMachineProgram() { c.legacyCalls++; throw new Error('Legacy write must not be called by material jobs'); }
 export async function readMachineProgram() { c.readbacks++; return { content: c.readback ?? c.catalog.programs[0].content }; }
@@ -233,6 +234,15 @@ test('live material writes only via safe endpoint and requires matching readback
   const dispatch = await createApproved(); await runLiveTask(dispatch.jobId);
   const s = await stateOf('live'); assert.equal(s.material.dispatches[0].status, 'succeeded');
   assert.equal(control.safeCalls, 1); assert.equal(control.legacyCalls, 0); assert.equal(control.readbacks, 1);
+});
+test('text incompatibility is a pre-write failure, never uncertain, with no physical call', async () => {
+  const dispatch = await createApproved(); control.textError = '第 2 行、第 8 列：此机床尚未确认支持非 ASCII 注释';
+  try {
+    await runLiveTask(dispatch.jobId);
+    assert.equal((await stateOf('live')).material.dispatches[0].status, 'failed');
+    assert.equal(control.safeCalls, 0); assert.equal(control.legacyCalls, 0);
+    assert.match((await stateOf('live')).jobs[0].tasks[0].message, /第 2 行/);
+  } finally { delete control.textError; }
 });
 test('live same-number conflict and unsupported inspection stop before any write', async () => {
   const dispatch = await createApproved(); control.inspection = { safeDeploySupported: true, exists: true, sha256: 'different' };

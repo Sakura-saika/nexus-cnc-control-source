@@ -1,6 +1,7 @@
 // Shared, side-effect-free fleet rules. Demo execution never calls a gateway.
 import { LOCAL_UI_CONTEXT, operationContextForRecord, operationIdentity, operationSubject, type OperationContext, type OperationIdentity, type OperationReceipt } from "./operation-context";
 import type { MaterialWorkspace, MaterialDispatch } from "./material-dispatch";
+import type { ProgramTextValidation } from "./gateway";
 export type FleetMode = "demo" | "live";
 export type MachineStatus = "running" | "ready" | "paused" | "alarm" | "offline" | "unknown";
 export type Command = "deploy" | "start" | "pause" | "reset";
@@ -17,7 +18,7 @@ export type FleetProgram = {
   machineId?: string; // Optional explicit device scope; legacy unscoped programs remain unchanged.
   version: number; status: "draft" | "review" | "approved" | "deployed"; updatedAt: string;
 };
-export type FleetTask = { machineId: string; machineName: string; status: TaskStatus; message: string; startedAt?: string; finishedAt?: string; resultKind?: MaterialDispatch["resultKind"] };
+export type FleetTask = { machineId: string; machineName: string; status: TaskStatus; message: string; startedAt?: string; finishedAt?: string; resultKind?: MaterialDispatch["resultKind"]; programTextValidation?: ProgramTextValidation };
 export type FleetJob = Partial<OperationIdentity> & {
   id: string; requestId: string; command: Command | "maintenance"; createdAt: string; reason: string;
   program?: FleetProgram; tasks: FleetTask[];

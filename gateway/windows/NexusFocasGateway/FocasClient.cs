@@ -140,7 +140,7 @@ namespace Nexus.FocasGateway
 
                     EnsureOk(endCode, "结束读取程序 " + oNumber);
                     byte[] bytes = output.ToArray();
-                    string content = Encoding.GetEncoding(config.ProgramEncodingCodePage).GetString(bytes).Replace("\0", String.Empty);
+                    string content = ProgramTextCodec.Decode(config, bytes, bytes.Length);
                     ValidateSingleProgram(content, oNumber);
 
                     Dictionary<string, object> result = new Dictionary<string, object>();
@@ -235,7 +235,17 @@ namespace Nexus.FocasGateway
             }
         }
 
-        internal Dictionary<string, object> DeployProgramSafely(string machineId, string oNumber, string content, string sha256, string expiresAt)
+        internal Dictionary<string, object> ValidateProgramText(string machineId, string oNumber, string content)
+        {
+            if (!String.Equals(machineId, config.Machine.Id, StringComparison.OrdinalIgnoreCase)) throw new GatewayException(404, "设备不存在");
+            string normalized = content.Replace("\r\n", "\n").Replace('\r', '\n');
+            ValidateSingleProgram(normalized, NormalizeONumber(oNumber));
+            if (!normalized.TrimEnd().EndsWith("%", StringComparison.Ordinal)) throw new GatewayException(400, "程序必须以 % 结束");
+            byte[] bytes = ProgramTextCodec.Encode(config, normalized);
+            return new Dictionary<string, object> { { "ok", true }, { "encodedBytes", bytes.Length }, { "textProfile", ProgramTextCodec.Profile(config) } };
+        }
+
+        internal Dictionary<string, object> DeployProgramSafely(string machineId, string oNumber, string content, string sha256, string expiresAt, string textProfileId = null)
         {
             lock (machineLock)
             {
@@ -243,6 +253,8 @@ namespace Nexus.FocasGateway
                 // definitely not written. After that point errors remain uncertain.
                 try
                 {
+                    ProgramTextCodec.RequireProfile(config, textProfileId);
+                    ValidateProgramText(machineId, oNumber, content);
                     DateTimeOffset deadline;
                     if (!DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out deadline) || deadline <= DateTimeOffset.UtcNow)
                         throw new GatewayException(409, "派发已过期");
@@ -262,13 +274,13 @@ namespace Nexus.FocasGateway
                 {
                     return new Dictionary<string, object> { { "accepted", false }, { "written", false }, { "error", error.Message } };
                 }
-                Dictionary<string, object> result = DeployProgram(machineId, oNumber, content, sha256);
+                Dictionary<string, object> result = DeployProgram(machineId, oNumber, content, sha256, textProfileId);
                 result["written"] = true;
                 return result;
             }
         }
 
-        internal Dictionary<string, object> DeployProgram(string machineId, string requestedONumber, string content, string expectedSha256)
+        internal Dictionary<string, object> DeployProgram(string machineId, string requestedONumber, string content, string expectedSha256, string textProfileId = null)
         {
             if (!String.Equals(machineId, config.Machine.Id, StringComparison.OrdinalIgnoreCase)) throw new GatewayException(404, "设备不存在");
             string oNumber = NormalizeONumber(requestedONumber);
@@ -276,17 +288,14 @@ namespace Nexus.FocasGateway
             if (!IsAllowedProgramNumber(numericONumber)) throw new GatewayException(403, oNumber + " 不在网关部署白名单中");
             if (String.IsNullOrEmpty(content)) throw new GatewayException(400, "程序内容不能为空");
 
-            string normalizedContent = content.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\0", String.Empty);
+            ProgramTextCodec.RequireProfile(config, textProfileId);
+            string normalizedContent = content.Replace("\r\n", "\n").Replace('\r', '\n');
             ValidateSingleProgram(normalizedContent, oNumber);
             if (!normalizedContent.TrimEnd().EndsWith("%", StringComparison.Ordinal)) throw new GatewayException(400, "程序必须以 % 结束");
             string actualSha256 = Sha256(NormalizeProgramForHash(normalizedContent));
             if (!String.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase)) throw new GatewayException(400, "程序 SHA-256 与请求不一致");
 
-            Encoding encoding = Encoding.GetEncoding(config.ProgramEncodingCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
-            byte[] bytes;
-            try { bytes = encoding.GetBytes(normalizedContent); }
-            catch (EncoderFallbackException) { throw new GatewayException(400, "程序包含 CNC 编码无法表示的字符"); }
-            if (bytes.Length > 1024 * 1024) throw new GatewayException(413, "程序超过网关 1 MiB 限制");
+            byte[] bytes = ProgramTextCodec.Encode(config, normalizedContent);
 
             lock (machineLock)
             {
@@ -649,6 +658,7 @@ namespace Nexus.FocasGateway
             result["dataServer"] = IsModuleVerified(checks, "data-server");
             result["machineControl"] = false;
             result["allowedProgramNumbers"] = config.AllowedProgramNumbers;
+            result["programTextProfile"] = ProgramTextCodec.Profile(config);
             Dictionary<string, object> validation = new Dictionary<string, object>();
             validation["capabilities"] = result;
             validation["checks"] = checks.ToArray();
@@ -860,7 +870,7 @@ namespace Nexus.FocasGateway
             if (bytes == null) return String.Empty;
             int length = Array.IndexOf(bytes, (byte)0);
             if (length < 0) length = bytes.Length;
-            return Encoding.GetEncoding(config.ProgramEncodingCodePage).GetString(bytes, 0, length).Trim();
+            return ProgramTextCodec.Decode(config, bytes, length).Trim();
         }
 
         private static string FormatDate(FocasDate value)

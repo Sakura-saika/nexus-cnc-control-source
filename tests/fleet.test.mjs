@@ -7,9 +7,9 @@ import test, { after } from 'node:test';
 import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'nexus-domain-tests-'));
-for (const name of ['fleet', 'fleet-demo', 'gcode', 'operation-context']) {
+for (const name of ['fleet', 'fleet-demo', 'gcode', 'program-text', 'operation-context']) {
   const source = await readFile(new URL(`../lib/${name}.ts`, import.meta.url), 'utf8');
-  const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace('"./fleet"', '"./fleet.mjs"').replace('"./operation-context"', '"./operation-context.mjs"');
+  const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace('"./program-text"', '"./program-text.mjs"').replace('"./fleet"', '"./fleet.mjs"').replace('"./operation-context"', '"./operation-context.mjs"');
   await writeFile(join(directory, `${name}.mjs`), output);
 }
 after(() => rm(directory, { recursive: true }));

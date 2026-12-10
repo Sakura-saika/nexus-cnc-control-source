@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { resolveControllerName } from "./controller-name";
 
 export type GatewayCapabilities = {
+  programTextProfile?: ProgramTextProfile;
   snapshots: boolean;
   alarms: boolean;
   programDirectory: boolean;
@@ -20,6 +21,15 @@ export type GatewayCapabilities = {
   machineControl: boolean;
   allowedProgramNumbers: number[];
 };
+
+export type ProgramTextProfile = { codePage: number; encodingName: string; nonAsciiCommentsConfirmed: boolean; maxCommentBytes: number; maxLineBytes: number; profileId: string; validationVersion: 1 };
+export type ProgramTextValidation = { ok: true; encodedBytes: number; textProfile: ProgramTextProfile };
+export function parseProgramTextProfile(value: unknown): ProgramTextProfile | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const p = value as Record<string, unknown>;
+  if (![20127, 932, 936, 950, 65001].includes(p.codePage as number) || typeof p.encodingName !== "string" || typeof p.nonAsciiCommentsConfirmed !== "boolean" || p.validationVersion !== 1 || typeof p.profileId !== "string" || !/^[a-f0-9]{64}$/.test(p.profileId) || ![p.maxCommentBytes, p.maxLineBytes].every(n => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 1048576)) return undefined;
+  return p as ProgramTextProfile;
+}
 
 export type GatewayCapabilityCheck = {
   module: string;
@@ -191,6 +201,7 @@ export async function probeMachine(input: ProbeRequest): Promise<ProbeResult> {
     controller: resolveControllerName(result.controller, result),
     axes: Array.isArray(result.axes) ? result.axes.map(String) : [],
     capabilities: {
+      programTextProfile: parseProgramTextProfile(result.capabilities?.programTextProfile),
       snapshots: Boolean(result.capabilities?.snapshots),
       alarms: Boolean(result.capabilities?.alarms),
       programDirectory: Boolean(result.capabilities?.programDirectory),
@@ -282,7 +293,14 @@ export async function readMachineCapabilityValidation(gatewayMachineId: string) 
   } satisfies GatewayCapabilityValidation;
 }
 
-export async function deployMachineProgram(gatewayMachineId: string, input: { oNumber: string; content: string; sha256: string }) {
+export async function validateMachineProgramText(gatewayMachineId: string, input: { oNumber: string; content: string }): Promise<ProgramTextValidation> {
+  const result = await gatewayFetch<ProgramTextValidation>(`/v1/machines/${encodeURIComponent(gatewayMachineId)}/programs:validate-text`, { method: "POST", body: JSON.stringify(input) });
+  const profile = parseProgramTextProfile(result.textProfile);
+  if (result.ok !== true || !profile || !Number.isInteger(result.encodedBytes) || result.encodedBytes < 1 || result.encodedBytes > 1048576) throw new GatewayError("网关未返回有效的程序字符检查结果，请更新网关");
+  return { ok: true, encodedBytes: result.encodedBytes, textProfile: profile };
+}
+
+export async function deployMachineProgram(gatewayMachineId: string, input: { oNumber: string; content: string; sha256: string; textProfileId?: string }) {
   return gatewayFetch<{ accepted: boolean; operationId?: string }>(
     `/v1/machines/${encodeURIComponent(gatewayMachineId)}/programs:deploy`,
     { method: "POST", body: JSON.stringify(input) },
@@ -294,7 +312,7 @@ export async function inspectMachineProgram(gatewayMachineId: string, oNumber: s
     `/v1/machines/${encodeURIComponent(gatewayMachineId)}/programs:inspect?oNumber=${encodeURIComponent(oNumber)}`,
   );
 }
-export async function deployMachineProgramSafely(gatewayMachineId: string, input: { oNumber: string; content: string; sha256: string; expiresAt: string }) {
+export async function deployMachineProgramSafely(gatewayMachineId: string, input: { oNumber: string; content: string; sha256: string; expiresAt: string; textProfileId?: string }) {
   return gatewayFetch<{ accepted: boolean; written: boolean; error?: string; operationId?: string }>(
     `/v1/machines/${encodeURIComponent(gatewayMachineId)}/programs:deploy-safe`,
     { method: "POST", body: JSON.stringify(input) },
@@ -316,6 +334,7 @@ function finiteNumber(value: unknown): number | null {
 
 function normalizeCapabilities(value: Partial<GatewayCapabilities> | null | undefined): GatewayCapabilities {
   return {
+    programTextProfile: parseProgramTextProfile(value?.programTextProfile),
     snapshots: Boolean(value?.snapshots),
     alarms: Boolean(value?.alarms),
     programDirectory: Boolean(value?.programDirectory),

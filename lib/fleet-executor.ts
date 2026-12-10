@@ -1,7 +1,7 @@
 import { getMachine, getProgram, markProgramDeployed } from "@/db";
 import { mutateFleet, readFleetState } from "@/db/fleet";
 import { addFleetEvent, claimTask, commandLabels, executeDemoTask, expireClaims, recordDeployment, type FleetMode, type TaskStatus } from "./fleet";
-import { deployMachineProgram, readMachineProgram, readMachineSnapshot, type GatewayCapabilities } from "./gateway";
+import { deployMachineProgram, readMachineProgram, readMachineSnapshot, validateMachineProgramText, type GatewayCapabilities } from "./gateway";
 import { programSha256 } from "./gcode";
 import { operationContextForRecord } from "./operation-context";
 import { env } from "cloudflare:workers";
@@ -32,6 +32,13 @@ export async function runLiveTask(jobId: string) {
     const snapshot = await readMachineSnapshot(machine.gateway_machine_id);
     if (!["ready", "paused"].includes(snapshot.status) || snapshot.mode !== "EDIT" || snapshot.alarm) throw new Error("设备需要 EDIT 模式、停止且无报警");
     const hash = await programSha256(job.program.content);
+    const textValidation = await validateMachineProgramText(machine.gateway_machine_id, { oNumber: job.program.oNumber, content: job.program.content });
+    const textProfileId = textValidation.textProfile.profileId;
+    await mutateFleet("live", (state) => {
+      const active = state.jobs.find(item => item.id === jobId)?.tasks.find(item => item.machineId === task.machineId);
+      if (active?.status !== "running") throw new Error("任务状态已变化，未执行写入");
+      active.programTextValidation = textValidation;
+    });
     if (job.materialDispatchId) {
       const { state } = await readFleetState("live");
       const dispatch = state.material?.dispatches.find(item => item.id === job.materialDispatchId);
@@ -43,7 +50,7 @@ export async function runLiveTask(jobId: string) {
       if (inspection.exists && inspection.sha256 !== hash) throw new Error("PROGRAM_CONFLICT：机床已有同号不同内容的程序，禁止覆盖");
       // The gateway repeats the check while holding its per-machine lock.
       writeIssued = true;
-      const result = await deployMachineProgramSafely(machine.gateway_machine_id, { oNumber: job.program.oNumber, content: job.program.content, sha256: hash, expiresAt: dispatch.expiresAt });
+      const result = await deployMachineProgramSafely(machine.gateway_machine_id, { oNumber: job.program.oNumber, content: job.program.content, sha256: hash, expiresAt: dispatch.expiresAt, textProfileId });
       if (!result.accepted) {
         if (result.written === false) writeIssued = false;
         throw new Error(result.error || "网关未接受安全保存");
@@ -54,7 +61,7 @@ export async function runLiveTask(jobId: string) {
       writeIssued = result.written;
     } else {
       writeIssued = true;
-      const result = await deployMachineProgram(machine.gateway_machine_id, { oNumber: job.program.oNumber, content: job.program.content, sha256: hash });
+      const result = await deployMachineProgram(machine.gateway_machine_id, { oNumber: job.program.oNumber, content: job.program.content, sha256: hash, textProfileId });
       if (!result.accepted) throw new Error("网关未接受下发");
     }
     const readback = await readMachineProgram(machine.gateway_machine_id, job.program.oNumber);

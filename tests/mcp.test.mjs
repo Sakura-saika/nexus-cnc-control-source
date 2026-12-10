@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { signApproval, verifyApproval } from '../agent/approval-proof.mjs';
 
 const directory = await mkdtemp(join(tmpdir(), 'nexus-mcp-tests-'));
-for (const name of ['operation-context', 'fleet', 'fleet-demo', 'gcode', 'mcp-tools', 'mcp-server']) {
+for (const name of ['operation-context', 'fleet', 'fleet-demo', 'gcode', 'program-text', 'mcp-tools', 'mcp-server']) {
   const source = await readFile(new URL(`../lib/${name}.ts`, import.meta.url), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
     .replace(/from "(\.\/[^".]+)"/g, 'from "$1.mjs"')

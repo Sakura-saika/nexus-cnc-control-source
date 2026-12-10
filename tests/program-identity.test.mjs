@@ -30,7 +30,7 @@ globalThis.__programIdentity = { control, env: { DB: {
     catch (error) { sqlite.exec('ROLLBACK'); throw error; }
   },
 } } };
-const names = ['fleet', 'fleet-demo', 'gcode', 'operation-context', 'operation-request', 'fleet-server', 'platform-service', 'machine-service', 'material-dispatch', 'material-service', 'material-overview', 'integration-auth', 'fleet-executor', 'mcp-tools'];
+const names = ['fleet', 'fleet-demo', 'gcode', 'program-text', 'operation-context', 'operation-request', 'fleet-server', 'platform-service', 'machine-service', 'material-dispatch', 'material-service', 'material-overview', 'program-text-service', 'material-http', 'integration-auth', 'fleet-executor', 'mcp-tools'];
 const files = [...names.map(name => [`lib/${name}.ts`, name]), ['db/index.ts', 'db-index'], ['db/fleet.ts', 'fleet-db']];
 for (const [path, name] of files) {
   let compiled = ts.transpileModule(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
@@ -45,6 +45,7 @@ const c = globalThis.__programIdentity.control;
 export function gatewayState() { return { configured: true }; }
 export async function readMachineSnapshot() { return { status: 'ready', mode: 'EDIT', program: null, positions: {}, alarm: null, capturedAt: new Date().toISOString() }; }
 export async function readMachineProgram() { return { oNumber: 'O1001', content: c.remote }; }
+export async function validateMachineProgramText() { if (c.textError) throw new Error(c.textError); return { ok: true, encodedBytes: 42, textProfile: { profileId: "a".repeat(64), codePage: 936, encodingName: "gb2312", nonAsciiCommentsConfirmed: true, maxCommentBytes: 0, maxLineBytes: 0, validationVersion: 1 } }; }
 export async function deployMachineProgram() { c.writes++; throw new Error('Unexpected physical write'); }
 export const deployMachineProgramSafely = deployMachineProgram;
 export async function inspectMachineProgram() { throw new Error('Unexpected gateway inspection'); }
@@ -57,6 +58,7 @@ export async function writeMachineSetting() { throw new Error('Unexpected settin
 `);
 const load = name => import(pathToFileURL(join(directory, `${name}.mjs`)));
 const db = await load('db-index');
+const { checkProgramText } = await load('program-text-service');
 const { readFleetState, mutateFleet } = await load('fleet-db');
 const { executePlatform, executeMachineOperation } = await load('platform-service');
 const { readLiveFleet } = await load('fleet-server');
@@ -175,6 +177,20 @@ test('one machine and material can map multiple operations to distinct program I
   const overview = groupMaterialRecipes((await readFleetState('demo')).state.material.recipes);
   assert.equal(overview.length, 1); assert.deepEqual(overview[0].operations.map(o => o.operationCode), ['OP10','OP20','OP30']);
   assert.deepEqual(overview[0].operations.flatMap(o => o.recipes.map(r => r.machineId)), ['CNC-003','CNC-003','CNC-006']);
+  assert.equal(control.writes, 0);
+});
+test('text preflight checks exact program version and machine scope without writing or scheduling jobs', async () => {
+  for (const mode of ['demo', 'live']) {
+    const created = await executePlatform({ mode, action: 'createProgram', requestId: crypto.randomUUID(), ...input({ machineId: 'CNC-003', content: content('O1001', '中文') }) }, ui);
+    const payload = { mode, programId: created.createdProgramId, machineId: 'CNC-003', expectedVersion: 1 };
+    const result = await checkProgramText(payload);
+    assert.equal(result.ok, true); assert.equal(result.programId, payload.programId);
+    assert.equal(result.validation.textProfile.codePage, mode === 'demo' ? 65001 : 936);
+    await assert.rejects(checkProgramText({ ...payload, expectedVersion: 2 }), /版本已变化/);
+    await assert.rejects(checkProgramText({ ...payload, machineId: 'CNC-006' }), /适用机床/);
+    await assert.rejects(checkProgramText({ ...payload, content: 'injected' }), /不接受正文/);
+    assert.equal((await readFleetState(mode)).state.jobs.length, 0);
+  }
   assert.equal(control.writes, 0);
 });
 test('overview keeps revisions separate and excludes disabled recipes', () => {

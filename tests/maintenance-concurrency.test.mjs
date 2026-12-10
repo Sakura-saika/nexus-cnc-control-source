@@ -33,7 +33,7 @@ const db = {
 globalThis.__nexusMaintenanceD1 = db;
 
 const files = [
-  ['lib/fleet.ts', 'fleet'], ['lib/fleet-demo.ts', 'fleet-demo'], ['lib/gcode.ts', 'gcode'],
+  ['lib/fleet.ts', 'fleet'], ['lib/fleet-demo.ts', 'fleet-demo'], ['lib/gcode.ts', 'gcode'], ['lib/program-text.ts', 'program-text'],
   ['db/fleet.ts', 'fleet-db'], ['app/api/fleet/machine/route.ts', 'machine-route'],
   ['lib/platform-service.ts', 'platform-service'], ['lib/machine-service.ts', 'machine-service'],
   ['lib/operation-context.ts', 'operation-context'], ['lib/operation-request.ts', 'operation-request'],
@@ -41,7 +41,7 @@ const files = [
 for (const [input, output] of files) {
   const source = await readFile(new URL(`../${input}`, import.meta.url), 'utf8');
   let compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  const replacements = { '@/db/fleet': './fleet-db.mjs', '@/db': './db-index.mjs', '@/lib/fleet': './fleet.mjs', '@/lib/fleet-demo': './fleet-demo.mjs', '@/lib/fleet-runner-client': './runner.mjs', '@/lib/gateway': './gateway.mjs', '@/lib/gcode': './gcode.mjs', './fleet': './fleet.mjs', '@/lib/platform-service': './platform-service.mjs', '@/lib/operation-context': './operation-context.mjs', './operation-context': './operation-context.mjs', './operation-request': './operation-request.mjs', './machine-service': './machine-service.mjs', '@/lib/fleet-server': './fleet-server.mjs' };
+  const replacements = { './program-text': './program-text.mjs', '@/db/fleet': './fleet-db.mjs', '@/db': './db-index.mjs', '@/lib/fleet': './fleet.mjs', '@/lib/fleet-demo': './fleet-demo.mjs', '@/lib/fleet-runner-client': './runner.mjs', '@/lib/gateway': './gateway.mjs', '@/lib/gcode': './gcode.mjs', './fleet': './fleet.mjs', '@/lib/platform-service': './platform-service.mjs', '@/lib/operation-context': './operation-context.mjs', './operation-context': './operation-context.mjs', './operation-request': './operation-request.mjs', './machine-service': './machine-service.mjs', '@/lib/fleet-server': './fleet-server.mjs' };
   for (const [from, to] of Object.entries(replacements)) compiled = compiled.replaceAll(`"${from}"`, `"${to}"`);
   compiled = compiled.replace('import { env } from "cloudflare:workers";', 'const env = { DB: globalThis.__nexusMaintenanceD1 };');
   await writeFile(join(directory, `${output}.mjs`), compiled);

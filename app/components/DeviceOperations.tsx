@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { commandBlocker, commandLabels, statusLabels, type Command, type FleetData, type FleetProgram } from "@/lib/fleet";
 import { Button, Empty, Modal, Status, formatNumber as number } from "./ui";
 import { programLabel } from "@/lib/program-label";
+import { ProgramTextCheck, useProgramTextCheck } from "./ProgramTextCheck";
 
 export function FleetTable({ data, group, setGroup, selected, selectMany, focus, busy, onCommand, onGroup, onCreateGroup, onAdd }: { data: FleetData; group: string; setGroup: (value: string) => void; selected: string[]; selectMany: (ids: string[]) => void; focus: (id: string) => void; busy: boolean; onCommand: (command: Command) => void; onGroup: () => void; onCreateGroup: () => void; onAdd: () => void }) {
   const [filter, setFilter] = useState("all");
@@ -43,6 +44,7 @@ export function CommandDialog({ data, command, ids, programId, chooseTargets = f
   const versionChanged = command === "deploy" && frozenProgram && (!currentProgram || currentProgram.version !== frozenProgram.version || currentProgram.status !== frozenProgram.status);
   const targets = data.machines.filter((machine) => chosen.includes(machine.id));
   const eligible = targets.filter((machine) => !commandBlocker(machine, command, frozenProgram, data.mode));
+  const textCheck = useProgramTextCheck(data.mode, command === "deploy" ? frozenProgram?.id : undefined, frozenProgram?.version, eligible.map(machine => machine.id));
   const visible = (chooseTargets ? data.machines : targets).filter((machine) => (group === "all" || machine.group === group) && `${machine.id} ${machine.name}`.toLowerCase().includes(query.toLowerCase()));
   const single = !chooseTargets && ids.length === 1;
   const title = `${single ? "" : chooseTargets ? "" : "批量"}${commandLabels[command]}${single ? ` · ${ids[0]}` : ""}`;
@@ -57,7 +59,8 @@ export function CommandDialog({ data, command, ids, programId, chooseTargets = f
       {targets.length > eligible.length && <p className="f-warning-text">条件不符的设备会记录为“条件不符”，其余设备继续执行。可在任务明细中查看逐台原因。</p>}
       <label className="f-field">操作备注 <span>选填，系统会自动记录设备与操作内容</span><input disabled={busy} maxLength={200} value={note} onChange={(event) => setNote(event.target.value)} placeholder="例如：A 线换型" /></label>
       <div className="f-modal-info"><ShieldCheck size={17} /><span>{command === "deploy" ? "下发只传输所选版本，不选择加工程序、不启动机床。真实设备回读校验，结果不明时等待核对。" : data.mode === "demo" ? "确认后只改变虚拟设备状态，结果会显示在当前页面。" : "真实机床执行控制尚未接入。"}</span></div>
+      {command === "deploy" && <ProgramTextCheck check={textCheck} disabled={busy} />}
       {chosen.length > 50 && <p className="f-warning-text">每个任务最多选择 50 台设备。</p>}
-    </div><div className="f-modal-actions"><Button disabled={busy} onClick={onClose}>取消</Button><Button primary disabled={busy || !!versionChanged || !eligible.length || chosen.length > 50} onClick={() => onSubmit({ action: "createJob", command, machineIds: chosen, programId: program, expectedProgramVersion: frozenProgram?.version, reason: note.trim().length >= 4 ? note.trim() : `${commandLabels[command]} · ${chosen.length} 台设备${note.trim() ? ` · ${note.trim()}` : ""}`, requestId: requestId.current })}>{busy && <Loader2 className="f-spin" size={16} />}确认{command === "deploy" ? "下发" : commandLabels[command]} · {single ? ids[0] : `${eligible.length} 台可执行`}</Button></div>
+    </div><div className="f-modal-actions"><Button disabled={busy} onClick={onClose}>取消</Button><Button primary disabled={busy || !!versionChanged || !eligible.length || chosen.length > 50 || (command === "deploy" && !textCheck.ready)} onClick={() => onSubmit({ action: "createJob", command, machineIds: chosen, programId: program, expectedProgramVersion: frozenProgram?.version, reason: note.trim().length >= 4 ? note.trim() : `${commandLabels[command]} · ${chosen.length} 台设备${note.trim() ? ` · ${note.trim()}` : ""}`, requestId: requestId.current })}>{busy && <Loader2 className="f-spin" size={16} />}确认{command === "deploy" ? "下发" : commandLabels[command]} · {single ? ids[0] : `${eligible.length} 台可执行`}</Button></div>
   </Modal>;
 }

@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import type { FleetData, FleetProgram, FleetMachine } from "@/lib/fleet";
 import { normalizeONumber, validateFanucProgram } from "@/lib/gcode";
 import { NcEditor, type NcEditorHandle } from "./NcEditor";
+import { NcFileImport } from "./NcFileImport";
 import "./program-workspace.css";
 
 type Draft = { content: string; baseContent: string; version: number };
@@ -143,7 +144,7 @@ function NewProgramDialog({ busy, machines, onClose, onCreate }: { busy: boolean
   const [imported, setImported] = useState<{ name: string; content: string } | null>(null);
   const [fileError, setFileError] = useState("");
   const [reading, setReading] = useState(false);
-  const importSequence = useRef(0);
+
   return <ProgramDialog title="新建平台程序" busy={busy} onClose={onClose}><form onSubmit={async (event) => {
     event.preventDefault(); setError("");
     try {
@@ -154,20 +155,11 @@ function NewProgramDialog({ busy, machines, onClose, onCreate }: { busy: boolean
       if (submission.current?.key !== key) submission.current = { key, requestId: crypto.randomUUID() };
       if (!await onCreate({ ...input, requestId: submission.current.requestId })) setError("创建未完成。已保留输入，请查看错误信息后重试。");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "无法创建程序。"); }
-  }}><label className="pw-file-import">导入 NC 文件（可选）<input type="file" accept=".nc,.cnc,.tap,.txt,text/plain" disabled={busy || reading} onChange={async (event) => {
-    const file = event.target.files?.[0];
+  }}><NcFileImport busy={busy} onReadingChange={setReading} onChange={(file, message) => {
+    setImported(null); setFileError(message); setError("");
     if (!file) return;
-    const sequence = ++importSequence.current;
-    event.target.value = "";
-    setReading(true); setError(""); setFileError("");
-    try {
-      if (file.size > 1024 * 1024) throw new Error("文件超过 1 MiB，无法导入。");
-      const source = (await file.text()).replace(/\r\n?/g, "\n").replaceAll("\0", "");
-      const match = source.match(/(?:^|\n)\s*(O\d{1,8})(?=[^0-9]|$)/i);
-      if (!match) throw new Error("文件中没有有效的 O 程序号，请检查文件内容。");
-      if (sequence !== importSequence.current) return;
-      setImported({ name: file.name, content: source }); setONumber(match[1].toUpperCase()); setName(file.name.replace(/\.[^.]+$/, "").slice(0, 80));
-    } catch (reason) { if (sequence === importSequence.current) { setImported(null); setFileError(reason instanceof Error ? reason.message : "无法读取此文件。"); } }
-    finally { if (sequence === importSequence.current) setReading(false); }
-  }} /><small>{imported ? `已读取 ${imported.name} · ${imported.content.split("\n").length} 行` : "支持 .nc / .cnc / .tap / .txt，最大 1 MiB"}</small></label>{(imported || fileError) && <button className="pw-text-button pw-clear-import" type="button" disabled={busy || reading} onClick={() => { setImported(null); setFileError(""); setError(""); }}>清除导入，使用空白模板</button>}{fileError && <p className="pw-form-error" role="alert">{fileError}</p>}<label className="pw-device-scope">适用设备<select value={machineId} onChange={event => setMachineId(event.target.value)} disabled={busy || reading}><option value="">未限定设备（需逐机核对）</option>{machines.map(machine => <option key={machine.id} value={machine.id}>{machine.id} · {machine.name}</option>)}</select><small>指定后仅允许向该设备下发；程序型号不会替代设备绑定。</small></label><div className="pw-form-fields"><label>程序号<input autoFocus value={oNumber} onChange={(event) => setONumber(event.target.value.toUpperCase())} placeholder="例如 O1001" maxLength={9} required disabled={busy || reading} readOnly={!!imported} /><small>{imported ? "使用文件中的 O 号" : "O 加 1–8 位数字；同号程序按独立 ID 管理"}</small></label><label>程序名称<input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 底座精加工" maxLength={80} required disabled={busy || reading} /></label></div><p className="pw-helper">{imported ? "文件内容将保存为程序草稿，可在编辑器中检查和修改。" : "将创建基础 NC 模板，内容保存到平台程序库。"}</p>{error && <p className="pw-form-error" role="alert">{error}</p>}<div className="pw-dialog-actions"><button className="pw-button" type="button" disabled={busy} onClick={onClose}>取消</button><button className="pw-button primary" type="submit" disabled={busy || reading || !!fileError}>{reading ? "正在读取文件…" : "创建并编辑"}</button></div></form></ProgramDialog>;
+    const match = file.content.match(/(?:^|\n)\s*(O\d{1,8})(?=[^0-9]|$)/i);
+    if (!match) { setFileError("文件中没有有效的 O 程序号，请检查文件内容。"); return; }
+    setImported(file); setONumber(match[1].toUpperCase()); setName(file.name.replace(/\.[^.]+$/, "").slice(0, 80));
+  }} />{fileError && <p className="pw-form-error" role="alert">{fileError}</p>}<label className="pw-device-scope">适用设备<select value={machineId} onChange={event => setMachineId(event.target.value)} disabled={busy || reading}><option value="">未限定设备（需逐机核对）</option>{machines.map(machine => <option key={machine.id} value={machine.id}>{machine.id} · {machine.name}</option>)}</select><small>指定后仅允许向该设备下发；程序型号不会替代设备绑定。</small></label><div className="pw-form-fields"><label>程序号<input autoFocus value={oNumber} onChange={(event) => setONumber(event.target.value.toUpperCase())} placeholder="例如 O1001" maxLength={9} required disabled={busy || reading} readOnly={!!imported} /><small>{imported ? "使用文件中的 O 号" : "O 加 1–8 位数字；同号程序按独立 ID 管理"}</small></label><label>程序名称<input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 底座精加工" maxLength={80} required disabled={busy || reading} /></label></div><p className="pw-helper">{imported ? "文件内容将保存为程序草稿，可在编辑器中检查和修改。" : "将创建基础 NC 模板，内容保存到平台程序库。"}</p>{error && <p className="pw-form-error" role="alert">{error}</p>}<div className="pw-dialog-actions"><button className="pw-button" type="button" disabled={busy} onClick={onClose}>取消</button><button className="pw-button primary" type="submit" disabled={busy || reading || !!fileError}>{reading ? "正在读取文件…" : "创建并编辑"}</button></div></form></ProgramDialog>;
 }

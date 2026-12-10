@@ -130,6 +130,14 @@ namespace Nexus.FocasGateway
                     if (!clients.TryGetValue(machineId, out focas)) throw new GatewayException(404, "设备不在网关配置中");
                 }
 
+                if (context.Request.HttpMethod == "POST" && path.StartsWith("/v1/machines/", StringComparison.Ordinal) && path.EndsWith("/programs:validate-text", StringComparison.Ordinal))
+                {
+                    string id = Uri.UnescapeDataString(path.Substring("/v1/machines/".Length, path.Length - "/v1/machines/".Length - "/programs:validate-text".Length));
+                    Dictionary<string, object> input = ReadObject(context.Request);
+                    WriteJson(context.Response, 200, focas.ValidateProgramText(id, RequiredString(input, "oNumber"), RequiredString(input, "content")));
+                    statusCode = 200;
+                    return;
+                }
                 if (context.Request.HttpMethod == "GET" && path.StartsWith("/v1/machines/", StringComparison.Ordinal) && path.EndsWith("/programs:inspect", StringComparison.Ordinal))
                 {
                     const string prefix = "/v1/machines/";
@@ -147,7 +155,7 @@ namespace Nexus.FocasGateway
                     const string suffix = "/programs:deploy-safe";
                     string id = Uri.UnescapeDataString(path.Substring(prefix.Length, path.Length - prefix.Length - suffix.Length));
                     Dictionary<string, object> input = ReadObject(context.Request);
-                    WriteJson(context.Response, 200, focas.DeployProgramSafely(id, RequiredString(input, "oNumber"), RequiredString(input, "content"), RequiredString(input, "sha256"), RequiredString(input, "expiresAt")));
+                    WriteJson(context.Response, 200, focas.DeployProgramSafely(id, RequiredString(input, "oNumber"), RequiredString(input, "content"), RequiredString(input, "sha256"), RequiredString(input, "expiresAt"), input.ContainsKey("textProfileId") ? RequiredString(input, "textProfileId") : null));
                     statusCode = 200;
                     return;
                 }
@@ -161,7 +169,7 @@ namespace Nexus.FocasGateway
                         Uri.UnescapeDataString(encodedId),
                         RequiredString(input, "oNumber"),
                         RequiredString(input, "content"),
-                        RequiredString(input, "sha256"));
+                        RequiredString(input, "sha256"), input.ContainsKey("textProfileId") ? RequiredString(input, "textProfileId") : null);
                     statusCode = 200;
                     WriteJson(context.Response, statusCode, result);
                     return;
